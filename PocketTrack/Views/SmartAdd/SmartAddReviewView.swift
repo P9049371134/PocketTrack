@@ -24,6 +24,7 @@ struct SmartAddReviewView: View {
     let onConfirmDraft: (SmartAddConfirmedDraft) -> Void
 
     @FocusState private var isAmountFocused: Bool
+    @State private var hasCommittedDraft = false
     @ScaledMetric(relativeTo: .title2) private var amountFontSize: CGFloat = 30
 
     private var eligibleCategories: [Category] {
@@ -611,8 +612,10 @@ struct SmartAddReviewView: View {
 
     private var confirmButtonSection: some View {
         Button {
+            guard !hasCommittedDraft else { return }
             isAmountFocused = false
             if let draft = viewModel.confirmAndBuildDraft(in: modelContext) {
+                hasCommittedDraft = true
                 onConfirmDraft(draft)
             }
         } label: {
@@ -623,7 +626,11 @@ struct SmartAddReviewView: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(AppTheme.brandEmerald)
+        .disabled(hasCommittedDraft)
         .padding(.top, AppTheme.Spacing.xs)
+        .onChange(of: viewModel.inputText) { _, _ in
+            hasCommittedDraft = false
+        }
     }
 
     // MARK: - Badge Helper

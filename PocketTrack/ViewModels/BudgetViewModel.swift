@@ -7,6 +7,11 @@ import Foundation
 import Observation
 import SwiftData
 
+struct BudgetDailyAllowance: Sendable, Equatable {
+    let dailyAmount: Decimal
+    let daysRemaining: Int
+}
+
 @Observable
 final class BudgetViewModel {
     var selectedMonth: Date
@@ -23,6 +28,29 @@ final class BudgetViewModel {
 
     func monthTitle() -> String {
         selectedMonth.formatted(.dateTime.month(.wide).year())
+    }
+
+    /// Computes a mathematically meaningful daily allowance only when `referenceDate`
+    /// falls inside the budget's active calendar month and positive remaining balance exists.
+    func remainingDailyAllowance(
+        for evaluation: BudgetEvaluation,
+        calendar: Calendar = .current,
+        referenceDate: Date = .now
+    ) -> BudgetDailyAllowance? {
+        guard evaluation.remaining > .zero else { return nil }
+        guard calendar.isDate(referenceDate, equalTo: evaluation.startDate, toGranularity: .month),
+              let daysRange = calendar.range(of: .day, in: .month, for: evaluation.startDate) else {
+            return nil
+        }
+
+        let currentDay = calendar.component(.day, from: referenceDate)
+        let daysRemaining = max(1, daysRange.count - currentDay + 1)
+        let perDay = LedgerCalculator.roundDecimal(
+            evaluation.remaining / Decimal(daysRemaining),
+            scale: 2
+        )
+        guard perDay > .zero else { return nil }
+        return BudgetDailyAllowance(dailyAmount: perDay, daysRemaining: daysRemaining)
     }
 
     func overallBudget(from allBudgets: [Budget], calendar: Calendar = .current) -> Budget? {

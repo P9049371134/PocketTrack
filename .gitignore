@@ -4,12 +4,9 @@
 .LSOverride
 ._*
 
-# Xcode, SwiftPM & Build Artifacts
+# Xcode & Build Artifacts
 build/
 DerivedData/
-.build/
-.swiftpm/
-xcuserdata/
 *.pbxuser
 !default.pbxuser
 *.mode1v3
@@ -18,6 +15,7 @@ xcuserdata/
 !default.mode2v3
 *.perspectivev3
 !default.perspectivev3
+xcuserdata/
 *.xccheckout
 *.moved-aside
 *.xcuserstate
@@ -28,10 +26,10 @@ xcuserdata/
 *.xcarchive
 *.xcresult
 
-# Local Checkpoints & Archives
+# Local Source Checkpoints
 .checkpoints/
 
-# Local AI Models (never commit model weights)
+# Local AI Models (never commit weights)
 *.gguf
 *.ggml
 *.bin
@@ -56,8 +54,6 @@ PocketTrack-Export-*.json
 # Signing, Certificates & Secrets
 *.p12
 *.cer
-*.p8
-AuthKey_*.p8
 *.certSigningRequest
 *.mobileprovision
 *.provisionprofile
@@ -67,9 +63,10 @@ AuthKey_*.p8
 .env.*
 Secrets.plist
 APIKeys.plist
-fastlane/
 
 # Temporary & Log Files
 *.log
 *.tmp
 tmp/
+.swiftpm/
+Packages/**/.swiftpm/

@@ -67,7 +67,9 @@ struct CategoryManagerView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .background(AppTheme.screenBackground)
+        .scrollContentBackground(.hidden)
+        .background(EmeraldFlowBackdrop())
+        .hidesFloatingEmeraldOrb()
         .environment(\.editMode, $editMode)
         .navigationTitle("Categories")
         .navigationBarTitleDisplayMode(.large)

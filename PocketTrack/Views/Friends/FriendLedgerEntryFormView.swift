@@ -2,141 +2,171 @@
 //  FriendLedgerEntryFormView.swift
 //  PocketTrack
 //
+//  Unified Emerald Intelligence friend split, loan, and repayment form
+//  with duplicate-save prevention and settlement callback reporting.
+//
 
 import SwiftData
 import SwiftUI
 
 struct FriendLedgerEntryFormView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
-
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: \Friend.name) private var friends: [Friend]
+
+    let lockFriendSelection: Bool
+    let onCommitted: ((FriendLedgerEntryFormViewModel.CommitOutcome) -> Void)?
 
     @State private var viewModel: FriendLedgerEntryFormViewModel
     @State private var showDeleteConfirmation = false
     @FocusState private var isAmountFocused: Bool
-    @ScaledMetric(relativeTo: .largeTitle) private var currencySymbolSize: CGFloat = 30
-    @ScaledMetric(relativeTo: .largeTitle) private var amountInputSize: CGFloat = 38
 
     init(
         preselectedFriend: Friend? = nil,
         defaultKind: FriendLedgerEntryKind = .receivable,
         editingEntry: FriendLedgerEntry? = nil,
         smartDraft: SmartFriendLedgerDraft? = nil,
-        lockFriendSelection: Bool = false
+        lockFriendSelection: Bool = false,
+        onCommitted: ((FriendLedgerEntryFormViewModel.CommitOutcome) -> Void)? = nil
     ) {
+        self.lockFriendSelection = lockFriendSelection
+        self.onCommitted = onCommitted
         _viewModel = State(
             initialValue: FriendLedgerEntryFormViewModel(
                 preselectedFriend: preselectedFriend,
                 defaultKind: defaultKind,
                 editingEntry: editingEntry,
-                smartDraft: smartDraft,
-                lockFriendSelection: lockFriendSelection
+                smartDraft: smartDraft
             )
         )
     }
 
-    private var semanticAccentColor: Color {
-        viewModel.selectedKind.balanceSign > 0 ? AppTheme.positive : AppTheme.negative
-    }
-
-    private var operationTitle: (FriendLedgerEntryKind) -> String {
-        { kind in
-            switch kind {
-            case .receivable:
-                return "I Paid for Friend"
-            case .repaymentFromFriend:
-                return "Friend Returned Money"
-            case .payable:
-                return "I Borrowed / Owe Friend"
-            case .repaymentToFriend:
-                return "I Returned Money"
-            }
-        }
-    }
-
-    private var operationSubtitle: (FriendLedgerEntryKind) -> String {
-        { kind in
-            switch kind {
-            case .receivable:
-                return "Increases what friend owes you"
-            case .repaymentFromFriend:
-                return "Decreases what friend owes you"
-            case .payable:
-                return "Increases what you owe friend"
-            case .repaymentToFriend:
-                return "Decreases what you owe friend"
-            }
+    private var amountAccent: Color {
+        switch viewModel.selectedKind {
+        case .receivable, .repaymentFromFriend, .repaymentToFriend:
+            return AppTheme.brandEmerald
+        case .payable:
+            return AppTheme.negative
         }
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    friendSelectorCard
-                    operationSelectorCard
-                    amountInputCard
-                    paymentMethodCard
-                    detailsCard
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AppTheme.Spacing.lg) {
+                        HeroAmountCaptureHeader(
+                            label: viewModel.selectedKind.displayName,
+                            amountText: $viewModel.amountText,
+                            accentColor: amountAccent,
+                            isFocused: $isAmountFocused,
+                            subtitle: kindExplanationText
+                        )
 
-                    if let saveError = viewModel.saveErrorMessage {
-                        InlineNoticeView(message: saveError, tone: .error)
-                    }
-
-                    if viewModel.isEditing {
-                        Button(role: .destructive) {
-                            showDeleteConfirmation = true
-                        } label: {
-                            Label("Delete Ledger Entry", systemImage: "trash")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
+                        if let outstanding = viewModel.applicableOutstandingDebt, outstanding > .zero {
+                            Button {
+                                performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
+                                    viewModel.fillOutstandingDebt()
+                                }
+                            } label: {
+                                Label(
+                                    "Fill Full Balance · \(INRFormatter.string(from: outstanding))",
+                                    systemImage: "sparkles"
+                                )
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppTheme.brandEmerald)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 38)
+                                .background(
+                                    Capsule()
+                                        .fill(AppTheme.brandEmerald.opacity(colorScheme == .dark ? 0.16 : 0.10))
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(AppTheme.brandEmerald.opacity(0.35), lineWidth: 0.75)
+                                )
+                            }
+                            .buttonStyle(TactileButtonStyle())
                         }
-                        .buttonStyle(.bordered)
-                        .tint(AppTheme.negative)
+
+                        if let validation = viewModel.validationMessage {
+                            InlineNoticeView(message: validation, tone: .error)
+                        }
+
+                        if let saveError = viewModel.saveErrorMessage {
+                            InlineNoticeView(message: saveError, tone: .error)
+                        }
+
+                        kindSelectorCard
+
+                        friendSelectorCard
+
+                        PaymentMethodSelectorCard(selection: $viewModel.selectedPaymentMethod)
+
+                        if viewModel.isRepaymentExceedingDebt {
+                            excessRepaymentCard
+                        }
+
+                        detailsAndDateCard
+
+                        if viewModel.isEditing {
+                            Button(role: .destructive) {
+                                showDeleteConfirmation = true
+                            } label: {
+                                HStack {
+                                    Spacer()
+                                    Label("Delete Ledger Entry", systemImage: "trash")
+                                        .font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                }
+                                .frame(minHeight: 46)
+                                .background(
+                                    RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                                        .fill(AppTheme.negative.opacity(colorScheme == .dark ? 0.14 : 0.08))
+                                )
+                            }
+                            .buttonStyle(TactileButtonStyle(pressedScale: 0.985))
+                            .disabled(viewModel.isSaving)
+                        }
                     }
+                    .padding(.horizontal, AppTheme.Spacing.gutter)
+                    .padding(.vertical, AppTheme.Spacing.lg)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
-                .animation(AppMotion.snappy(reduceMotion), value: viewModel.selectedKind)
-                .animation(AppMotion.snappy(reduceMotion), value: viewModel.isRepaymentExceedingDebt)
-                .animation(AppMotion.snappy(reduceMotion), value: viewModel.validationMessage)
+                .scrollDismissesKeyboard(.interactively)
+
+                StickyActionBar(
+                    title: viewModel.isSaving ? "Saving…" : viewModel.saveButtonTitle,
+                    tint: amountAccent,
+                    isDisabled: viewModel.isSaving || viewModel.hasSaved || friends.isEmpty
+                ) {
+                    commitSave()
+                }
             }
-            .background(AppTheme.screenBackground)
-            .scrollDismissesKeyboard(.interactively)
+            .background(EmeraldFlowBackdrop())
             .navigationTitle(viewModel.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
+                    Button("Cancel") { dismiss() }
+                }
+
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(viewModel.isEditing ? "Save" : "Record") {
+                        commitSave()
                     }
+                    .fontWeight(.semibold)
+                    .disabled(viewModel.isSaving || viewModel.hasSaved || friends.isEmpty)
                 }
 
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("Done") {
-                        isAmountFocused = false
-                    }
+                    Button("Done") { isAmountFocused = false }
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                saveBottomBar
-            }
-            .onAppear {
-                viewModel.syncDefaultFriendIfNeeded(from: friends)
-                if !viewModel.isEditing {
-                    isAmountFocused = true
-                }
-            }
-            .onChange(of: viewModel.selectedKind) { _, _ in
-                viewModel.allowExcessAsAdvance = false
             }
             .confirmationDialog(
-                "Delete this ledger entry?",
+                "Delete Ledger Entry?",
                 isPresented: $showDeleteConfirmation,
                 titleVisibility: .visible
             ) {
@@ -147,134 +177,53 @@ struct FriendLedgerEntryFormView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This removes the ledger entry and its linked transaction, and recalculates the friend's balance.")
+                Text("This also removes its linked transaction and recalculates the friend's balance.")
             }
-        }
-        .presentationDragIndicator(.visible)
-    }
-
-    private var friendSelectorCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Friend")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-
-                if friends.isEmpty {
-                    Text("Add a friend first to record ledger entries.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else if viewModel.isFriendLocked, let friend = viewModel.selectedFriend {
-                    HStack(spacing: 10) {
-                        FriendAvatarView(
-                            name: friend.name,
-                            photoFilename: friend.profilePhotoFilename,
-                            accentColor: AppTheme.balanceColor(for: viewModel.baselineBalance),
-                            size: 32
-                        )
-                        Text(friend.name)
-                            .font(.headline)
-                            .lineLimit(1)
-                        Spacer()
-                        AmountText(
-                            amount: viewModel.baselineBalance,
-                            signed: viewModel.baselineBalance != .zero,
-                            font: .subheadline.weight(.semibold)
-                        )
-                    }
-                } else {
-                    Menu {
-                        ForEach(friends) { friend in
-                            Button {
-                                viewModel.selectedFriend = friend
-                            } label: {
-                                Text("\(friend.name) (\(INRFormatter.string(from: friend.balance, signed: friend.balance != .zero)))")
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 10) {
-                            if let friend = viewModel.selectedFriend {
-                                FriendAvatarView(
-                                    name: friend.name,
-                                    photoFilename: friend.profilePhotoFilename,
-                                    accentColor: AppTheme.balanceColor(for: friend.balance),
-                                    size: 32
-                                )
-                            }
-                            Text(viewModel.selectedFriend?.name ?? "Select Friend")
-                                .font(.headline)
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            Spacer()
-                            if let friend = viewModel.selectedFriend {
-                                AmountText(
-                                    amount: friend.balance,
-                                    signed: friend.balance != .zero,
-                                    font: .subheadline.weight(.semibold)
-                                )
-                            }
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(minHeight: 40)
-                    }
+            .onAppear {
+                viewModel.syncDefaultFriendIfNeeded(from: friends)
+                if !viewModel.isEditing && viewModel.amountText.isEmpty {
+                    isAmountFocused = true
                 }
             }
+            .onChange(of: friends.count) { _, _ in
+                viewModel.syncDefaultFriendIfNeeded(from: friends)
+            }
         }
     }
 
-    private var operationSelectorCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Ledger Action")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+    // MARK: - Subsections
 
-                VStack(spacing: 8) {
+    private var kindSelectorCard: some View {
+        SummaryCardView(padding: AppTheme.Spacing.md) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+                Text("Entry Direction")
+                    .font(AppTheme.Typography.fieldLabel)
+                    .foregroundStyle(AppTheme.textSecondary)
+
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: AppTheme.Spacing.sm),
+                        GridItem(.flexible(), spacing: AppTheme.Spacing.sm)
+                    ],
+                    spacing: AppTheme.Spacing.sm
+                ) {
                     ForEach(FriendLedgerEntryKind.allCases) { kind in
                         let isSelected = viewModel.selectedKind == kind
-                        let tint = kind.balanceSign > 0 ? AppTheme.positive : AppTheme.negative
-                        let signBadge = kind.balanceSign > 0 ? "+" : "−"
-
                         Button {
-                            performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion, duration: 0.18)) {
+                            performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
                                 viewModel.selectedKind = kind
                             }
                         } label: {
-                            HStack(spacing: 12) {
-                                Text(signBadge)
-                                    .font(.headline.weight(.bold))
-                                    .foregroundStyle(isSelected ? .white : tint)
-                                    .frame(width: 28, height: 28)
-                                    .background(Circle().fill(isSelected ? tint : tint.opacity(0.14)))
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(operationTitle(kind))
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Text(operationSubtitle(kind))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                Spacer()
-
-                                if isSelected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(tint)
-                                }
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                                    .fill(isSelected ? tint.opacity(0.10) : AppTheme.controlBackground.opacity(0.5))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                                    .strokeBorder(isSelected ? tint : Color.clear, lineWidth: 1.5)
-                            )
+                            Text(kind.displayName)
+                                .font(.caption.weight(isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? AppTheme.onBrandEmerald : AppTheme.textPrimary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .padding(.horizontal, 8)
+                                .background(
+                                    RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                                        .fill(isSelected ? AppTheme.brandEmerald : AppTheme.controlBackground)
+                                )
                         }
                         .buttonStyle(TactileButtonStyle())
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -284,89 +233,132 @@ struct FriendLedgerEntryFormView: View {
         }
     }
 
-    private var amountInputCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Amount (INR)")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if let outstanding = viewModel.applicableOutstandingDebt, outstanding > .zero {
-                        Button("Settle \(INRFormatter.string(from: outstanding))") {
-                            viewModel.fillOutstandingDebt()
+    private var friendSelectorCard: some View {
+        SummaryCardView(padding: AppTheme.Spacing.md) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+                Text("Friend")
+                    .font(AppTheme.Typography.fieldLabel)
+                    .foregroundStyle(AppTheme.textSecondary)
+
+                if friends.isEmpty {
+                    Text("No friends yet. Add a friend first to record balances.")
+                        .font(.subheadline)
+                        .foregroundStyle(AppTheme.textSecondary)
+                } else if lockFriendSelection, let selected = viewModel.selectedFriend {
+                    HStack(spacing: AppTheme.Spacing.md) {
+                        FriendAvatarView(
+                            name: selected.name,
+                            photoFilename: selected.profilePhotoFilename,
+                            accentColor: AppTheme.brandEmerald,
+                            size: 36
+                        )
+                        Text(selected.name)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppTheme.textPrimary)
+                        Spacer()
+                    }
+                    .padding(.vertical, 2)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: AppTheme.Spacing.sm) {
+                            ForEach(friends) { friend in
+                                let isSelected = viewModel.selectedFriend?.id == friend.id
+                                Button {
+                                    performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
+                                        viewModel.selectedFriend = friend
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        FriendAvatarView(
+                                            name: friend.name,
+                                            photoFilename: friend.profilePhotoFilename,
+                                            accentColor: AppTheme.brandEmerald,
+                                            size: 26
+                                        )
+                                        Text(friend.name)
+                                            .font(.caption.weight(isSelected ? .semibold : .medium))
+                                            .foregroundStyle(isSelected ? AppTheme.onBrandEmerald : AppTheme.textPrimary)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .frame(minHeight: 40)
+                                    .background(
+                                        Capsule()
+                                            .fill(isSelected ? AppTheme.brandEmerald : AppTheme.controlBackground)
+                                    )
+                                }
+                                .buttonStyle(TactileButtonStyle())
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                            }
                         }
-                        .font(.caption.weight(.semibold))
                     }
-                }
-
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(viewModel.selectedKind.balanceSign > 0 ? "+₹" : "−₹")
-                        .font(.system(size: currencySymbolSize, weight: .bold, design: .rounded))
-                        .foregroundStyle(semanticAccentColor)
-
-                    TextField("0", text: $viewModel.amountText)
-                        .keyboardType(.decimalPad)
-                        .focused($isAmountFocused)
-                        .font(.system(size: amountInputSize, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.primary)
-                }
-
-                if viewModel.isRepaymentExceedingDebt {
-                    Toggle(isOn: $viewModel.allowExcessAsAdvance) {
-                        Text("Record excess amount as a new loan/advance")
-                            .font(.caption.weight(.medium))
-                    }
-                    .tint(Color.accentColor)
-                }
-
-                if let validationMessage = viewModel.validationMessage {
-                    InlineNoticeView(message: validationMessage, tone: .error)
                 }
             }
         }
     }
 
-    private var paymentMethodCard: some View {
-        PaymentMethodSelectorCard(selection: $viewModel.selectedPaymentMethod)
+    private var excessRepaymentCard: some View {
+        SummaryCardView(padding: AppTheme.Spacing.md) {
+            Toggle(isOn: $viewModel.allowExcessAsAdvance) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Record Excess as Advance")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Text("Amount exceeds the current outstanding balance. Allow the remainder to flip the balance.")
+                        .font(AppTheme.Typography.caption)
+                        .foregroundStyle(AppTheme.textSecondary)
+                }
+            }
+            .tint(AppTheme.brandEmerald)
+        }
     }
 
-    private var detailsCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 12) {
-                DatePicker(
-                    "Date & Time",
-                    selection: $viewModel.date,
-                    displayedComponents: [.date, .hourAndMinute]
-                )
-                .font(.subheadline.weight(.medium))
+    private var detailsAndDateCard: some View {
+        SummaryCardView(padding: AppTheme.Spacing.md) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Note")
+                        .font(AppTheme.Typography.fieldLabel)
+                        .foregroundStyle(AppTheme.textSecondary)
+
+                    TextField("Dinner split, cab share, UPI settlement…", text: $viewModel.note, axis: .vertical)
+                        .lineLimit(2...4)
+                        .font(.body)
+                        .padding(.horizontal, AppTheme.Spacing.md)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                                .fill(AppTheme.controlBackground)
+                        )
+                }
 
                 Divider()
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Description / Note")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-
-                    TextField("e.g., Dinner split, Cab fare (optional)", text: $viewModel.note, axis: .vertical)
-                        .lineLimit(1...3)
-                        .font(.subheadline)
-                }
+                DatePicker("Date & Time", selection: $viewModel.date)
+                    .font(.subheadline.weight(.medium))
             }
         }
     }
 
-    private var saveBottomBar: some View {
-        StickyActionBar(
-            title: viewModel.saveButtonTitle,
-            tint: semanticAccentColor,
-            isDisabled: viewModel.isSaving || viewModel.selectedFriend == nil
-        ) {
-            isAmountFocused = false
-            if viewModel.save(in: modelContext) {
-                dismiss()
+    private var kindExplanationText: String {
+        switch viewModel.selectedKind {
+        case .receivable:
+            return "Increases what your friend owes you"
+        case .payable:
+            return "Increases what you owe your friend"
+        case .repaymentFromFriend:
+            return "Reduces what your friend owes you"
+        case .repaymentToFriend:
+            return "Reduces what you owe your friend"
+        }
+    }
+
+    private func commitSave() {
+        isAmountFocused = false
+        if viewModel.save(in: modelContext) {
+            if let outcome = viewModel.lastCommitOutcome {
+                onCommitted?(outcome)
             }
+            dismiss()
         }
     }
 }

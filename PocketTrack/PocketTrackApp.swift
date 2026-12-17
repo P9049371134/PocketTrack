@@ -8,14 +8,14 @@ import SwiftUI
 
 @main
 struct PocketTrackApp: App {
-    @AppStorage("appAppearance") private var appAppearanceRaw: String = AppAppearance.system.rawValue
+    @AppStorage("appAppearance") private var appAppearanceRaw: String = AppAppearance.dark.rawValue
     @Environment(\.scenePhase) private var scenePhase
     @State private var bootstrapController = PersistenceBootstrapController.shared
     @State private var appLockController = AppLockController.shared
     @State private var deepLinkRouter = DeepLinkRouter.shared
 
     private var preferredColorScheme: ColorScheme? {
-        (AppAppearance(rawValue: appAppearanceRaw) ?? .system).colorScheme
+        (AppAppearance(rawValue: appAppearanceRaw) ?? .dark).colorScheme
     }
 
     private var shouldShowPrivacyOverlay: Bool {
@@ -51,15 +51,18 @@ struct PocketTrackApp: App {
                         isLockedOverlay: appLockController.isLocked,
                         isActiveScene: scenePhase == .active
                     )
-                    .transition(.opacity)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
                     .zIndex(100)
                 }
             }
             .defaultAppStorage(AppRuntimeIdentity.userDefaults)
             .preferredColorScheme(preferredColorScheme)
-            .onChange(of: scenePhase) { _, newPhase in
+            .tint(AppTheme.brandEmerald)
+            .onChange(of: scenePhase, initial: true) { _, newPhase in
+                AmbientRuntimeObserver.shared.updateScenePhase(newPhase)
                 appLockController.handleScenePhaseChange(newPhase)
                 if newPhase == .background {
+                    MicrophoneOwnershipController.shared.suspendForSecurityOrBackground()
                     Task {
                         await LocalModelManager.shared.unloadCurrentModel()
                     }
@@ -72,6 +75,7 @@ struct PocketTrackApp: App {
             }
             .onChange(of: appLockController.isLocked) { _, isLocked in
                 if isLocked {
+                    MicrophoneOwnershipController.shared.suspendForSecurityOrBackground()
                     AIChatStorageService.shared.bumpAuthorizationRevision()
                     Task {
                         await LocalModelManager.shared.handlePrivacyOrLockRevocation()

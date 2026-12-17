@@ -97,10 +97,12 @@ final class AIChatStorageService {
             || (settings.requireAppUnlockForAI && !privacySettings.requireAppUnlockForAI)
 
         privacySettings = settings
-        if accessNarrowed || settings.allowFinancialDataAccess != privacySettings.allowFinancialDataAccess {
-            authorizationRevision += 1
-        } else {
-            authorizationRevision += 1
+        authorizationRevision += 1
+
+        if accessNarrowed && self === AIChatStorageService.shared {
+            Task { @MainActor in
+                await LocalModelManager.shared.handlePrivacyOrLockRevocation()
+            }
         }
 
         do {
@@ -121,6 +123,7 @@ final class AIChatStorageService {
         }
 
         var copy = conversation
+        copy.messages = Self.deduplicatedMessages(copy.messages)
         copy.updatedAt = .now
 
         do {
@@ -167,6 +170,9 @@ final class AIChatStorageService {
     }
 
     func deleteConversation(id: UUID) {
+        let alreadyGone = explicitlyDeletedIDs.contains(id) && !conversations.contains(where: { $0.id == id })
+        guard !alreadyGone else { return }
+
         explicitlyDeletedIDs.insert(id)
         lastDeletedConversationID = id
         deletionEpoch += 1
@@ -277,6 +283,36 @@ final class AIChatStorageService {
         explicitlyDeletedIDs.contains(id)
     }
 
+    func preferredFallbackConversation(excluding excludedID: UUID? = nil) -> AIConversation {
+        if !privacySettings.defaultEphemeralMode,
+           let next = conversations.first(where: { $0.id != excludedID && !explicitlyDeletedIDs.contains($0.id) }) {
+            return next
+        }
+        return AIConversation(isEphemeral: privacySettings.defaultEphemeralMode)
+    }
+
+    nonisolated static func deduplicatedMessages(_ messages: [AIChatMessage]) -> [AIChatMessage] {
+        var seenIDs = Set<UUID>()
+        seenIDs.reserveCapacity(messages.count)
+        return messages.filter { seenIDs.insert($0.id).inserted }
+    }
+
+    nonisolated static func deduplicatedConversations(_ items: [AIConversation]) -> [AIConversation] {
+        var byID: [UUID: AIConversation] = [:]
+        for item in items where !item.isEphemeral {
+            var sanitized = item
+            sanitized.messages = deduplicatedMessages(item.messages)
+            if let existing = byID[sanitized.id] {
+                if sanitized.updatedAt > existing.updatedAt || sanitized.messages.count > existing.messages.count {
+                    byID[sanitized.id] = sanitized
+                }
+            } else {
+                byID[sanitized.id] = sanitized
+            }
+        }
+        return byID.values.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
     // MARK: - Loading & Migration
 
     private func loadAll() {
@@ -303,7 +339,7 @@ final class AIChatStorageService {
                 migrated.append(item)
             }
             if !migrated.isEmpty {
-                self.conversations = migrated.sorted { $0.updatedAt > $1.updatedAt }
+                self.conversations = Self.deduplicatedConversations(migrated)
                 try? persistIndex()
             }
             try? FileManager.default.removeItem(at: legacyConversationsFileURL)
@@ -315,6 +351,7 @@ final class AIChatStorageService {
                 if let data = try? Data(contentsOf: file),
                    var conv = try? decoder.decode(AIConversation.self, from: data),
                    !conv.isEphemeral {
+                    conv.messages = Self.deduplicatedMessages(conv.messages)
                     // A persisted pending turn cannot still be running after process restart.
                     if let last = conv.messages.last, last.role == .user, last.turnStatus == .inProgress {
                         conv.messages[conv.messages.count - 1].turnStatus = .failed
@@ -322,13 +359,14 @@ final class AIChatStorageService {
                             content: "The previous response was interrupted. Please retry.",
                             diagnosticsSummary: "Interrupted before a final response was saved")
                         notice.turnStatus = .failed
+                        notice.failureClassification = .conversationLifecycleConflict
                         conv.messages.append(notice)
                         try? persistJSON(conv, to: file)
                     }
                     loaded.append(conv)
                 }
             }
-            self.conversations = loaded.sorted { $0.updatedAt > $1.updatedAt }
+            self.conversations = Self.deduplicatedConversations(loaded)
         }
 
         if let data = try? Data(contentsOf: plansFileURL),

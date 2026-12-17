@@ -167,13 +167,13 @@ struct PocketTrackTests {
 
         try CategoryService.updateCategory(
             c2,
-            name: "Textbooks",
+            name: "College Books",
             iconName: "graduationcap.fill",
             colorHex: "#0b172c",
             kind: .both,
             in: context
         )
-        #expect(c2.name == "Textbooks")
+        #expect(c2.name == "College Books")
         #expect(c2.iconName == "graduationcap.fill")
         #expect(c2.colorHex == "#0B172C")
         #expect(c2.kind == .both)

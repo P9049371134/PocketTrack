@@ -49,8 +49,17 @@ nonisolated enum AIRequestRouter {
         calendar: Calendar = .current,
         modelClassifier: ((String) async -> Bool?)? = nil
     ) async -> AIRouteDecision {
-        let trimmed = userText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let lower = trimmed.lowercased()
+        let norm = AINaturalLanguageNormalizer.normalize(userText)
+        let trimmed = norm.normalized
+        let lower = norm.lowercase
+
+        // -1. Casual greetings & brief acknowledgements never trigger ledger reads or unsolicited chart pitches.
+        if norm.isPureGreeting || norm.isBriefAcknowledgement {
+            return .generalConversation(
+                isFinancialEducation: false,
+                maxResponseTokens: 72
+            )
+        }
 
         // 0. If user asks specifically to change presentation of an existing verified chart, route to fast chart transformation (P7.1-08).
         if let requestedChartKind = detectChartTransformStyle(in: lower),
@@ -243,11 +252,19 @@ nonisolated enum AIRequestRouter {
             "all my financial", "financial data", "my financial",
             "everything about my", "complete overview", "financial overview",
             "full overview", "full summary", "my ledger", "personal ledger",
-            "all records", "database", "how many categories", "total categories",
+            "all records", "all my records", "my records", "analyze all", "database", "how many categories", "total categories",
             "archived categories", "unused categories", "active categories",
             "how many transactions", "total transactions", "first transaction",
-            "latest transaction", "largest expense", "smallest expense", "average expense",
-            "how many rupees", "all my spending", "all my expenses", "all my income"
+            "latest transaction", "largest expense", "biggest transaction", "biggest spending",
+            "smallest expense", "average expense", "median expense", "median spending",
+            "how many rupees", "all my spending", "all my expenses", "all my income",
+            "how am i spending", "where do i waste", "waste money", "financial habits",
+            "spending habits", "what can i improve", "financial situation",
+            "where does most of my money go", "suggestions based on my", "suggestions how i spend",
+            "help me save more money", "plan a goal", "plan my goal", "savings goal",
+            "total for food", "total for groceries", "total for transport", "total for shopping",
+            "total for bills", "total for health", "total for entertainment",
+            "upi vs cash", "cash vs upi", "by category", "category wise"
         ]
         if broadOverviewCues.contains(where: { lower.contains($0) }) {
             return true
@@ -257,8 +274,8 @@ nonisolated enum AIRequestRouter {
             "income", "earned", "earnings", "salary", "cashflow", "cash flow", "net savings",
             "budget", "budgets", "transaction", "transactions", "upi", "receipt",
             "category", "categories", "category breakdown", "archived",
-            "friend", "friends", "owes", "owe", "lent", "borrowed", "udhar",
-            "kharch", "kitna", "karch", "parat", "dile", "ghetle", "rupaye", "rupee", "rupees", "inr",
+            "friend", "friends", "owes", "owe", "lent", "borrowed", "udhar", "udhari",
+            "kharch", "kharcha", "kitna", "karch", "bachat", "hisaab", "hisab", "parat", "dile", "ghetle", "rupaye", "rupee", "rupees", "inr",
             "forecast", "anomaly", "anomalies", "recurring", "savings plan", "save ₹",
             "pockettrack", "chart", "graph", "donut", "bar chart", "line chart", "plot",
             "log ₹", "add ₹", "record ₹", "delete transaction", "edit transaction",
@@ -292,12 +309,17 @@ nonisolated enum AIRequestRouter {
     }
 
     private static func containsFinancialFollowUpSignal(lower: String, conversation: AIConversation) -> Bool {
-        guard conversation.messages.contains(where: { $0.usedFinancialData }) else { return false }
+        let hasPriorFinancialContext = conversation.messages.contains(where: { $0.usedFinancialData })
+            || conversation.memory.activePeriodPresetRaw != nil
+            || conversation.memory.activeCategoryName != nil
+        guard hasPriorFinancialContext else { return false }
         let followUpMarkers = [
             "chart it", "chart that", "same period", "same filters", "break it down", "break that down", "same category", "those transactions", "that chart", "this chart", "those categories", "the three figures",
             "previous savings target", "assumption", "update the income",
             "earlier month", "last month instead", "same data", "change it to",
-            "make it ", "and cash?", "and upi?", "what about "
+            "make it ", "and cash?", "and upi?", "what about ", "how about ",
+            "by category", "only ", "just ", "compare both", "compare them",
+            "biggest transaction", "largest transaction", "how can i reduce", "how to reduce"
         ]
         if followUpMarkers.contains(where: { lower.contains($0) }) {
             return true

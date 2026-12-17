@@ -41,9 +41,12 @@ enum FriendLedgerService {
         }
     }
 
-    /// Computes the baseline friend balance excluding a given entry (used when editing an entry).
+    /// Computes the baseline friend balance excluding a given entry owned by `friend` (used when editing an entry).
     static func baselineBalance(for friend: Friend, excluding entry: FriendLedgerEntry?) -> Decimal {
-        guard let entry else { return friend.balance }
+        guard let entry,
+              entry.friend?.id == friend.id || friend.ledgerEntries.contains(where: { $0.id == entry.id }) else {
+            return friend.balance
+        }
         return friend.balance - entry.signedAmount
     }
 
@@ -246,10 +249,6 @@ enum FriendLedgerService {
             if let originalLinked, let originalLinkedSnapshot {
                 originalLinkedSnapshot.restore(onto: originalLinked)
             }
-        }
-
-        if let amountError = FinancialValidationService.validateAmount(amount) {
-            throw amountError
         }
 
         let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines)

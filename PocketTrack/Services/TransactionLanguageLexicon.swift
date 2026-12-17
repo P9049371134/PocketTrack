@@ -23,16 +23,16 @@ nonisolated enum TransactionLanguageLexicon {
     // MARK: - Personal Expense Triggers
 
     static let englishExpenseVerbs: [String] = [
-        "spent", "spend", "paid", "pay", "purchased", "purchase",
-        "bought", "buy", "ordered", "order", "expense", "recharged", "recharge", "billed"
+        "spent", "spend", "spending", "paid", "pay", "payment", "purchased", "purchase",
+        "bought", "buy", "ordered", "order", "cost me", "cost", "expense", "recharged", "recharge", "billed"
     ]
 
     static let hindiExpenseVerbs: [String] = [
-        "kharch kiye", "kharch kiya", "kharch", "kharcha", "diye", "diya", "bheje", "bheja"
+        "payment kiya", "pay kiya", "kharch kiye", "kharch kiya", "kharch", "kharcha", "diye", "diya", "bheje", "bheja"
     ]
 
     static let marathiExpenseVerbs: [String] = [
-        "kharch kele", "kharch kela", "dile", "dila", "bharle", "bharla", "ghatle", "ghatla", "lagle"
+        "kharch kele", "kharch kela", "dile", "dila", "bharle", "bharla", "ghatle", "ghatla", "lagle", "kele", "kela"
     ]
 
     static let allExpenseVerbs: [String] = englishExpenseVerbs + hindiExpenseVerbs + marathiExpenseVerbs
@@ -41,12 +41,12 @@ nonisolated enum TransactionLanguageLexicon {
 
     static let englishIncomePhrases: [String] = [
         "received salary", "got salary", "salary credited", "freelance payment received",
-        "payment received", "got paid", "earned", "earn", "salary", "stipend",
-        "bonus", "dividend", "cashback", "income", "received"
+        "payment received", "refund received", "got refund", "got paid", "earned", "earn",
+        "salary", "stipend", "bonus", "dividend", "cashback", "refund", "reimbursement", "income", "received"
     ]
 
     static let hindiIncomePhrases: [String] = [
-        "salary mili", "paisa mila", "paise mile", "mili", "mila", "mile", "aaya", "aaye"
+        "salary mili", "paisa mila", "paise mile", "refund mila", "mili", "mila", "mile", "aaya", "aaye"
     ]
 
     static let marathiIncomePhrases: [String] = [
@@ -54,8 +54,19 @@ nonisolated enum TransactionLanguageLexicon {
     ]
 
     static let strongIncomeKeywords: [String] = [
-        "salary", "pagar", "stipend", "bonus", "earned", "earn", "got paid",
-        "dividend", "income", "freelance payment", "salary mili", "pagar milala"
+        "salary", "salary credited", "pagar", "stipend", "bonus", "earned", "earn", "got paid",
+        "dividend", "refund received", "got refund", "refund", "reimbursement",
+        "income", "freelance payment", "salary mili", "pagar milala"
+    ]
+
+    // MARK: - Spoken Self-Correction & Multi-Clause Markers
+
+    static let spokenCorrectionMarkers: [String] = [
+        "wait no", "no wait", "sorry", "actually", "i mean", "make that", "change to", "not that", "nahi", "matlab"
+    ]
+
+    static let sharedScopeQuantifiers: [String] = [
+        "both", "all", "donhi", "sagle", "sab", "sabhi"
     ]
 
     // MARK: - Friend Ledger Triggers
@@ -162,20 +173,24 @@ nonisolated enum TransactionLanguageLexicon {
         "paid via upi", "via upi", "using upi", "by upi", "through upi", "on upi",
         "in cash", "by cash", "via cash", "using cash", "cash payment",
         "day before yesterday", "two days ago", "three days ago", "yesterday evening", "this morning",
-        "kharch kiye", "kharch kiya", "kharch kele", "kharch kela", "udhar diye", "udhar diya",
-        "udhar liya", "udhar liye", "parat milale", "parat milala", "parat dile", "wapas kiye",
-        "wapas kiya", "ke liye", "sathi", "kadun", "rupees", "rupaye", "rupaya", "rokh", "rokad",
-        "yesterday", "today", "tomorrow", "sandhyakali", "sakali", "parso", "udya", "aaj", "kal"
+        "kharch kiye", "kharch kiya", "kharch kele", "kharch kela", "payment kiya", "pay kiya", "cost me",
+        "udhar diye", "udhar diya", "udhar liya", "udhar liye", "parat milale", "parat milala", "parat dile", "wapas kiye",
+        "wapas kiya", "ke liye", "sathi", "kadun", "rupees", "rupaye", "rupay", "rupaya", "bucks", "paise", "paisa",
+        "rokh", "rokad", "sorry", "actually", "both", "yesterday", "today", "tomorrow",
+        "sandhyakali", "sakali", "parso", "udya", "aaj", "kal"
     ]
 
     static let noiseSingleWords: Set<String> = [
-        "spent", "spend", "paid", "pay", "purchased", "purchase", "bought", "buy",
+        "spent", "spend", "spending", "paid", "pay", "payment", "purchased", "purchase", "bought", "buy",
         "ordered", "order", "received", "receive", "got", "earned", "earn", "gave", "give",
         "sent", "send", "borrowed", "borrow", "lent", "lend", "returned", "return", "repaid", "repay",
-        "expense", "income", "upi", "cash", "on", "for", "from", "to", "in", "by", "via", "using",
-        "at", "the", "a", "an", "my", "me", "i", "rs", "inr", "pe", "par", "ko", "la", "ne", "se",
+        "cost", "credited", "expense", "income", "upi", "cash", "on", "for", "from", "to", "in", "by", "via", "using",
+        "through", "at", "the", "a", "an", "my", "me", "i", "rs", "inr", "bucks", "rupee", "rupees",
+        "rupaye", "rupay", "rupaya", "paise", "paisa", "pe", "par", "var", "ko", "la", "ne", "se", "ke",
+        "aur", "ani", "maine", "mi", "kiya", "kiye", "kele", "kela",
         "kharch", "kharcha", "diye", "diya", "dile", "dila", "liya", "liye", "ghetle", "mili", "mila",
-        "mile", "milale", "milala", "udhar", "udhaar", "wapas", "parat", "loan", "back"
+        "mile", "milale", "milala", "udhar", "udhaar", "wapas", "parat", "loan", "back",
+        "sorry", "actually", "both", "it", "was"
     ]
 
     // MARK: - Quick Examples for Smart Add UI

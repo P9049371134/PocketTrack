@@ -24,8 +24,22 @@ final class ReportsViewModel {
     }
 
     var anchorDate: Date = .now
-    var customStartDate: Date = Calendar.current.date(byAdding: .day, value: -6, to: .now) ?? .now
-    var customEndDate: Date = .now
+    var rhythmMonthAnchor: Date = .now
+    var selectedCategoryID: String?
+    var customStartDate: Date = Calendar.current.date(byAdding: .day, value: -6, to: .now) ?? .now {
+        didSet {
+            if customEndDate < customStartDate {
+                customEndDate = customStartDate
+            }
+        }
+    }
+    var customEndDate: Date = .now {
+        didSet {
+            if customEndDate < customStartDate {
+                customStartDate = customEndDate
+            }
+        }
+    }
     var comparisonGranularity: ComparisonGranularity = .monthly
 
     func currentRange(calendar: Calendar = .current) -> DateRangeWindow {
@@ -40,10 +54,47 @@ final class ReportsViewModel {
 
     func movePeriod(by offset: Int, calendar: Calendar = .current) {
         anchorDate = LedgerCalculator.shiftedAnchorDate(anchorDate, for: selectedPeriod, offset: offset, calendar: calendar)
+        if selectedPeriod == .monthly {
+            rhythmMonthAnchor = anchorDate
+        }
     }
 
     func resetToCurrentPeriod() {
         anchorDate = .now
+        rhythmMonthAnchor = .now
+    }
+
+    func moveRhythmMonth(by offset: Int, calendar: Calendar = .current) {
+        rhythmMonthAnchor = LedgerCalculator.shiftedAnchorDate(rhythmMonthAnchor, for: .monthly, offset: offset, calendar: calendar)
+    }
+
+    func analyticsSnapshot(
+        from transactions: [Transaction],
+        referenceNow: Date = .now,
+        calendar: Calendar = .current
+    ) -> ReportsAnalyticsSnapshot {
+        ReportsAnalyticsService.buildReportsSnapshot(
+            transactions: transactions,
+            periodKind: selectedPeriod,
+            anchorDate: anchorDate,
+            customStart: customStartDate,
+            customEnd: customEndDate,
+            referenceNow: referenceNow,
+            calendar: calendar
+        )
+    }
+
+    func spendingRhythmSnapshot(
+        from transactions: [Transaction],
+        referenceNow: Date = .now,
+        calendar: Calendar = .current
+    ) -> SpendingRhythmMonthSnapshot {
+        ReportsAnalyticsService.buildSpendingRhythmMonth(
+            transactions: transactions,
+            monthAnchor: rhythmMonthAnchor,
+            referenceNow: referenceNow,
+            calendar: calendar
+        )
     }
 
     func reportSummary(from transactions: [Transaction], calendar: Calendar = .current) -> PeriodReportSummary {

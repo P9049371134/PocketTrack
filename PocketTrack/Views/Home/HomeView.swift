@@ -2,20 +2,54 @@
 //  HomeView.swift
 //  PocketTrack
 //
+//  Emerald Intelligence Open Dashboard (Stage A complete composition):
+//  - Compact PocketTrack header with Privacy mask, Search & Settings
+//  - Upper-viewport Emerald Silk + Midnight Aurora fading cleanly into matte canvas
+//  - Month selector + cardless total personal spending & secondary Income / Net cashflow
+//  - Compact interactive Swift Charts Spending Activity (Daily / Cumulative)
+//  - Cardless "Where it went" ranked categories
+//  - Open Budgets, Payment Habits, Friend Balances, and Recent Activity below
+//
 
+import Charts
 import SwiftData
 import SwiftUI
 
 struct HomeView: View {
+    fileprivate enum ChartDisplayMode: String, CaseIterable, Identifiable {
+        case daily = "Daily"
+        case cumulative = "Cumulative"
+        var id: String { rawValue }
+    }
+
+    fileprivate struct DailySpendPoint: Identifiable {
+        let dayNumber: Int
+        let date: Date
+        let amount: Decimal
+        var id: Int { dayNumber }
+        var numericAmount: Double {
+            NSDecimalNumber(decimal: amount).doubleValue
+        }
+    }
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     @Query(sort: \Transaction.date, order: .reverse) private var transactions: [Transaction]
     @Query(sort: \Friend.name) private var friends: [Friend]
+    @Query(sort: \Budget.createdAt) private var budgets: [Budget]
 
+    @Bindable private var deepLinkRouter = DeepLinkRouter.shared
     @State private var viewModel = HomeViewModel()
+    @State private var selectedMonthAnchor: Date = .now
+    @State private var isRootVisible = true
+    @State private var isShowingSettings = false
+    @AppStorage("pockettrack_privacy_masked") private var isPrivacyMasked = false
+
     @State private var isPresentingAddSheet = false
     @State private var isPresentingReceiptScanner = false
     @State private var isPresentingSmartAdd = false
-    @State private var isPresentingAIAssistant = false
     @State private var stagedReceiptDraft: ReceiptExpenseDraft?
     @State private var activeReceiptDraft: ReceiptExpenseDraft?
     @State private var stagedSmartDraft: SmartAddConfirmedDraft?
@@ -25,16 +59,24 @@ struct HomeView: View {
     @State private var bannerSuccessMessage = "Expense saved with scanned receipt."
     @State private var isPresentingSearch = false
     @State private var editingLedgerEntry: FriendLedgerEntry?
-    @ScaledMetric(relativeTo: .largeTitle) private var heroAmountSize: CGFloat = 32
+
+    @ScaledMetric(relativeTo: .largeTitle) private var heroAmountSize: CGFloat = 44
 
     var body: some View {
-        let personal = viewModel.personalSummary(for: transactions)
+        let now = Date.now
+        let monthRange = LedgerCalculator.dateRange(for: .monthly, anchorDate: selectedMonthAnchor)
+        let monthTransactions = transactions.filter { $0.isPersonalCashflow && monthRange.contains($0.date) }
+        let monthSummary = LedgerCalculator.reportSummary(from: monthTransactions, within: monthRange)
+        let categoryBreakdown = LedgerCalculator.categoryBreakdown(from: monthTransactions, within: monthRange)
+        let dailyPoints = buildDailySeries(from: monthTransactions, within: monthRange, referenceNow: now)
+        let budgetEvals = BudgetService.budgets(in: selectedMonthAnchor, from: budgets)
+            .map { BudgetService.evaluate($0, transactions: monthTransactions) }
         let friendSummary = viewModel.friendSummary(for: friends)
         let recent = viewModel.recentTransactions(from: transactions)
 
         NavigationStack {
             ScrollView {
-                VStack(spacing: AppTheme.sectionSpacing) {
+                VStack(alignment: .leading, spacing: AppTheme.Spacing.lg) {
                     if showScannedSaveBanner {
                         InlineNoticeView(
                             message: bannerSuccessMessage,
@@ -42,56 +84,92 @@ struct HomeView: View {
                             systemImage: "checkmark.circle.fill"
                         )
                     }
-                    personalOverviewCard(personal)
-                    quickActionsStrip
-                    aiAssistantLauncherCard
-                    expenseMetricsGrid(personal)
-                    paymentSplitCard(personal)
-                    friendLedgerOverviewCard(friendSummary)
+
+                    openHeroSection(
+                        periodTitle: monthRange.title,
+                        monthSummary: monthSummary
+                    )
+
+                    HomeSpendingActivitySection(
+                        dailyPoints: dailyPoints,
+                        monthTitle: monthRange.title,
+                        isPrivacyMasked: isPrivacyMasked
+                    )
+
+                    if !categoryBreakdown.isEmpty {
+                        whereItWentSection(
+                            totalExpenses: monthSummary.totalExpenses,
+                            categories: categoryBreakdown
+                        )
+                    }
+
+                    if !budgetEvals.isEmpty {
+                        budgetOverviewSection(evaluations: budgetEvals)
+                    }
+
+                    paymentHabitsSection(monthSummary: monthSummary)
+
+                    friendBalancesSection(friendSummary: friendSummary)
+
                     recentActivitySection(recent)
                 }
-                .padding(.horizontal, AppTheme.Spacing.lg)
-                .padding(.vertical, AppTheme.Spacing.md)
-                .animation(AppMotion.snappy(reduceMotion, duration: 0.22), value: recent.count)
-                .animation(
-                    AppMotion.smooth(reduceMotion, duration: 0.24),
-                    value: personal.totalIncome + personal.totalExpenses + friendSummary.totalOwedToMe + friendSummary.totalIOwe
-                )
+                .padding(.horizontal, AppTheme.Spacing.gutter)
+                .padding(.top, 2)
+                .padding(.bottom, AppTheme.Spacing.md)
+                .animation(AppMotion.snappy(reduceMotion), value: selectedMonthAnchor)
+                .animation(AppMotion.snappy(reduceMotion), value: isPrivacyMasked)
             }
-            .background(AppTheme.screenBackground)
-            .navigationTitle("PocketTrack")
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    Button {
-                        DeepLinkRouter.shared.presentQuickAdd(QuickAddDraft())
-                    } label: {
-                        Label("Quick Add", systemImage: "bolt.circle")
-                    }
-                    .accessibilityLabel("Quick Add")
-
-                    Button {
-                        isPresentingReceiptScanner = true
-                    } label: {
-                        Label("Scan Receipt", systemImage: "doc.viewfinder")
-                    }
-                    .accessibilityLabel("Scan Receipt")
+            .tracksOrbScrollMotion()
+            .emeraldOrbScrollClearance(dynamicTypeSize.isAccessibilitySize ? 104 : 88)
+            .onAppear {
+                isRootVisible = true
+            }
+            .onDisappear {
+                if !isShowingSettings {
+                    isRootVisible = false
                 }
-
+            }
+            .onChange(of: deepLinkRouter.requestedTab) { _, newTab in
+                if newTab == .home && !isShowingSettings {
+                    isRootVisible = true
+                }
+            }
+            .background(
+                EmeraldSilkView(
+                    isVisible: deepLinkRouter.requestedTab == .home && isRootVisible && !isShowingSettings
+                )
+            )
+            .navigationTitle("PocketTrack")
+            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
+                            isPrivacyMasked.toggle()
+                        }
+                    } label: {
+                        Label(
+                            isPrivacyMasked ? "Show Amounts" : "Hide Amounts",
+                            systemImage: isPrivacyMasked ? "eye.slash" : "eye"
+                        )
+                    }
+
                     Button {
                         isPresentingSearch = true
                     } label: {
-                        Image(systemName: "magnifyingglass")
+                        Label("Search", systemImage: "magnifyingglass")
                     }
-                    .accessibilityLabel("Global Search")
 
                     Button {
-                        isPresentingAddSheet = true
+                        isShowingSettings = true
                     } label: {
-                        Image(systemName: "plus")
+                        Label("Settings", systemImage: "gearshape")
                     }
-                    .accessibilityLabel("Add Transaction")
+                    .accessibilityLabel("Settings")
                 }
+            }
+            .navigationDestination(isPresented: $isShowingSettings) {
+                SettingsView()
             }
             .sheet(isPresented: $isPresentingAddSheet) {
                 TransactionFormView()
@@ -146,9 +224,6 @@ struct HomeView: View {
             .sheet(isPresented: $isPresentingSearch) {
                 GlobalSearchView()
             }
-            .sheet(isPresented: $isPresentingAIAssistant) {
-                AIChatView()
-            }
             .sheet(item: $editingLedgerEntry) { ledgerEntry in
                 FriendLedgerEntryFormView(
                     preselectedFriend: ledgerEntry.friend,
@@ -159,101 +234,172 @@ struct HomeView: View {
         }
     }
 
-    private var quickActionsStrip: some View {
-        HStack(spacing: AppTheme.Spacing.sm) {
-            quickActionButton(title: "Quick Add", systemImage: "bolt.circle.fill", tint: .accentColor) {
-                DeepLinkRouter.shared.presentQuickAdd(QuickAddDraft())
-            }
-            quickActionButton(title: "Smart Add", systemImage: "sparkles", tint: AppTheme.brandEmerald) {
-                isPresentingSmartAdd = true
-            }
-            quickActionButton(title: "Scan Receipt", systemImage: "doc.viewfinder", tint: .accentColor) {
-                isPresentingReceiptScanner = true
-            }
-        }
-    }
+    // MARK: - 1. Open Hero Composition
 
-    private func quickActionButton(
-        title: String,
-        systemImage: String,
-        tint: Color,
-        action: @escaping () -> Void
+    private func openHeroSection(
+        periodTitle: String,
+        monthSummary: PeriodReportSummary
     ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: systemImage)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(tint)
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            monthSelectorMenu(currentTitle: periodTitle)
+
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+                Text("Total spending")
+                    .font(AppTheme.Typography.metadata)
+                    .foregroundStyle(AppTheme.textSecondary)
+
+                if isPrivacyMasked {
+                    Text("••••••")
+                        .font(.system(size: heroAmountSize, weight: .bold, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .accessibilityLabel("Total spending hidden")
+                } else {
+                    AmountText(
+                        amount: monthSummary.totalExpenses,
+                        colorOverride: AppTheme.textPrimary,
+                        font: .system(size: heroAmountSize, weight: .bold, design: .rounded)
+                    )
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.70)
+                }
+
+                Text("Recorded personal expenses")
+                    .font(AppTheme.Typography.caption)
+                    .foregroundStyle(AppTheme.textSecondary)
             }
-            .frame(maxWidth: .infinity, minHeight: 58)
-            .padding(.horizontal, 6)
-            .background(
-                RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
-                    .fill(AppTheme.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
-                    .strokeBorder(AppTheme.subtleBorder, lineWidth: 1)
-            )
+
+            Divider()
+                .overlay(AppTheme.separator)
+
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+                    secondaryMetricBlock(
+                        label: "Income",
+                        amount: monthSummary.totalIncome,
+                        signed: false,
+                        color: monthSummary.totalIncome > .zero ? AppTheme.positive : AppTheme.textSecondary
+                    )
+                    secondaryMetricBlock(
+                        label: "Net cashflow",
+                        amount: monthSummary.netSavings,
+                        signed: monthSummary.netSavings != .zero,
+                        color: AppTheme.balanceColor(for: monthSummary.netSavings)
+                    )
+                }
+            } else {
+                HStack(alignment: .top, spacing: AppTheme.Spacing.lg) {
+                    secondaryMetricBlock(
+                        label: "Income",
+                        amount: monthSummary.totalIncome,
+                        signed: false,
+                        color: monthSummary.totalIncome > .zero ? AppTheme.positive : AppTheme.textSecondary
+                    )
+
+                    Rectangle()
+                        .fill(AppTheme.separator)
+                        .frame(width: 0.75, height: 38)
+
+                    secondaryMetricBlock(
+                        label: "Net cashflow",
+                        amount: monthSummary.netSavings,
+                        signed: monthSummary.netSavings != .zero,
+                        color: AppTheme.balanceColor(for: monthSummary.netSavings)
+                    )
+                }
+            }
         }
-        .buttonStyle(TactileButtonStyle())
+        .padding(.top, 0)
     }
 
-    private var aiAssistantLauncherCard: some View {
-        Button {
-            isPresentingAIAssistant = true
-        } label: {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(LinearGradient(colors: [AppTheme.brandNavy, AppTheme.brandEmerald], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 42, height: 42)
-                    Image(systemName: "brain.head.profile")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.white)
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text("PocketTrack AI")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.primary)
-                        Text("Offline")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(AppTheme.brandEmerald)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(AppTheme.brandEmerald.opacity(0.12)))
+    private func monthSelectorMenu(currentTitle: String) -> some View {
+        Menu {
+            ForEach(recentMonthAnchors(), id: \.self) { anchor in
+                let window = LedgerCalculator.dateRange(for: .monthly, anchorDate: anchor)
+                Button {
+                    performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
+                        selectedMonthAnchor = anchor
                     }
-                    Text("Ask about spending, charts, forecasts & financial plans")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                } label: {
+                    if window.title == currentTitle {
+                        Label(window.title, systemImage: "checkmark")
+                    } else {
+                        Text(window.title)
+                    }
                 }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
             }
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
-                    .fill(AppTheme.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
-                    .strokeBorder(AppTheme.brandEmerald.opacity(0.28), lineWidth: 1)
+        } label: {
+            HStack(spacing: 5) {
+                Text(currentTitle)
+                    .font(.subheadline.weight(.medium))
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(AppTheme.textSecondary)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Select month, currently \(currentTitle)")
+    }
+
+    private func secondaryMetricBlock(
+        label: String,
+        amount: Decimal,
+        signed: Bool,
+        color: Color
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label)
+                .font(AppTheme.Typography.caption)
+                .foregroundStyle(AppTheme.textSecondary)
+
+            if isPrivacyMasked {
+                Text("••••")
+                    .font(AppTheme.Typography.primaryMetric)
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .accessibilityLabel("Amount hidden")
+            } else {
+                AmountText(
+                    amount: amount,
+                    signed: signed,
+                    colorOverride: color,
+                    font: AppTheme.Typography.primaryMetric
+                )
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - 2. Compact Interactive Spending Activity Chart (Isolated Subview)
+
+    private func buildDailySeries(
+        from monthTransactions: [Transaction],
+        within range: DateRangeWindow,
+        referenceNow: Date
+    ) -> [DailySpendPoint] {
+        let cal = Calendar.current
+        let monthStart = range.start
+        guard let dayRange = cal.range(of: .day, in: .month, for: monthStart) else { return [] }
+
+        let isCurrentMonth = cal.isDate(monthStart, equalTo: referenceNow, toGranularity: .month)
+        let maxVisibleDay = isCurrentMonth ? cal.component(.day, from: referenceNow) : dayRange.count
+
+        var totalsByDay: [Int: Decimal] = [:]
+        for tx in monthTransactions where tx.type == .expense {
+            let day = cal.component(.day, from: tx.date)
+            totalsByDay[day, default: .zero] += tx.amount
+        }
+
+        return (1...max(1, maxVisibleDay)).compactMap { day in
+            guard let date = cal.date(byAdding: .day, value: day - 1, to: monthStart) else { return nil }
+            return DailySpendPoint(
+                dayNumber: day,
+                date: date,
+                amount: totalsByDay[day] ?? .zero
             )
         }
-        .buttonStyle(TactileButtonStyle(pressedScale: 0.99))
-        .accessibilityLabel("Open PocketTrack Offline AI Assistant")
     }
 
     private func showSuccessBanner(_ message: String) {
@@ -269,248 +415,543 @@ struct HomeView: View {
         }
     }
 
-    private func personalOverviewCard(_ personal: PersonalFinancialSummary) -> some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("Net Personal Cashflow")
-                        .font(AppTheme.Typography.cardTitle)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("Excludes friend ledger")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
+    // MARK: - 3. Ranked "Where it went" (Cardless Muted Progress Rows)
+
+    private func whereItWentSection(
+        totalExpenses: Decimal,
+        categories: [CategoryBreakdownItem]
+    ) -> some View {
+        let topCategories = Array(categories.prefix(4))
+        let totalDouble = max(NSDecimalNumber(decimal: totalExpenses).doubleValue, 1.0)
+
+        return VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            sectionHeaderRow(title: "Where it went", actionTitle: "Explore") {
+                DeepLinkRouter.shared.requestedTab = .reports
+            }
+
+            VStack(spacing: AppTheme.Spacing.md) {
+                ForEach(topCategories) { item in
+                    let tint = AppTheme.accessibleCategoryTint(hex: item.colorHex, colorScheme: colorScheme)
+                    let fraction = min(max(NSDecimalNumber(decimal: item.totalSpent).doubleValue / totalDouble, 0.02), 1.0)
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: AppTheme.Spacing.sm) {
+                            Circle()
+                                .fill(tint)
+                                .frame(width: 8, height: 8)
+                                .accessibilityHidden(true)
+
+                            Text(item.name)
+                                .font(AppTheme.Typography.rowTitle)
+                                .foregroundStyle(AppTheme.textPrimary)
+                                .lineLimit(1)
+
+                            Spacer()
+
+                            if isPrivacyMasked {
+                                Text("••••")
+                                    .font(AppTheme.Typography.rowTitle.monospacedDigit())
+                                    .foregroundStyle(AppTheme.textSecondary)
+                                    .accessibilityLabel("Amount hidden")
+                            } else {
+                                AmountText(
+                                    amount: item.totalSpent,
+                                    colorOverride: AppTheme.textPrimary,
+                                    font: .subheadline.weight(.semibold)
+                                )
+                            }
+                        }
+
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(AppTheme.secondarySurface.opacity(0.75))
+                                Capsule()
+                                    .fill(tint.opacity(colorScheme == .dark ? 0.78 : 0.85))
+                                    .frame(width: isPrivacyMasked ? 0 : max(6, geo.size.width * fraction))
+                                    .animation(AppMotion.smooth(reduceMotion), value: fraction)
+                            }
+                        }
+                        .frame(height: 4)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    // MARK: - 4. Budgets (Open Editorial Rows)
+
+    private func budgetOverviewSection(evaluations: [BudgetEvaluation]) -> some View {
+        let prioritized = Array(evaluations.prefix(3))
+        return VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            sectionHeaderRow(title: "Budgets", actionTitle: "Manage") {
+                DeepLinkRouter.shared.requestedTab = .reports
+            }
+
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+                ForEach(prioritized) { evaluation in
+                    QuietBudgetProgressRow(evaluation: evaluation, isPrivacyMasked: isPrivacyMasked)
+                    if evaluation.id != prioritized.last?.id {
+                        Divider()
+                            .overlay(AppTheme.separator)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 5. Payment Habits (Cardless Proportion Bar + Open Columns)
+
+    private func paymentHabitsSection(monthSummary: PeriodReportSummary) -> some View {
+        let total = NSDecimalNumber(decimal: monthSummary.upiExpenses + monthSummary.cashExpenses).doubleValue
+        let upiDouble = NSDecimalNumber(decimal: monthSummary.upiExpenses).doubleValue
+        let cashDouble = NSDecimalNumber(decimal: monthSummary.cashExpenses).doubleValue
+        let upiFraction = total > 0 ? upiDouble / total : 0
+        let upiPercent = Int((upiFraction * 100).rounded())
+        let cashPercent = total > 0 ? max(0, 100 - upiPercent) : 0
+        let cashBarColor = colorScheme == .dark ? Color(hex: "#64748B") : Color(hex: "#94A3B8")
+
+        return VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            Text("Payment habits")
+                .font(AppTheme.Typography.editorialDisplay)
+                .foregroundStyle(AppTheme.textPrimary)
+
+            if total > 0 && !isPrivacyMasked {
+                GeometryReader { geo in
+                    HStack(spacing: 3) {
+                        if upiDouble > 0 {
                             Capsule()
-                                .fill(AppTheme.brandNavy.opacity(0.10))
-                        )
+                                .fill(AppTheme.brandEmerald)
+                                .frame(width: max(6, geo.size.width * upiFraction))
+                        }
+                        if cashDouble > 0 {
+                            Capsule()
+                                .fill(cashBarColor)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
                 }
+                .frame(height: 6)
+            } else {
+                Capsule()
+                    .fill(AppTheme.secondarySurface)
+                    .frame(height: 6)
+            }
 
-                AmountText(
-                    amount: personal.netCashflow,
-                    signed: personal.netCashflow != .zero,
-                    font: .system(size: heroAmountSize, weight: .bold, design: .rounded)
+            HStack(alignment: .top, spacing: AppTheme.Spacing.lg) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Circle().fill(AppTheme.brandEmerald).frame(width: 7, height: 7)
+                        Text(total > 0 && !isPrivacyMasked ? "UPI · \(upiPercent)%" : "UPI")
+                            .font(AppTheme.Typography.caption)
+                            .foregroundStyle(AppTheme.textSecondary)
+                    }
+                    if isPrivacyMasked {
+                        Text("••••")
+                            .font(AppTheme.Typography.primaryMetric)
+                            .foregroundStyle(AppTheme.textSecondary)
+                    } else {
+                        AmountText(
+                            amount: monthSummary.upiExpenses,
+                            colorOverride: monthSummary.upiExpenses > .zero ? AppTheme.textPrimary : AppTheme.textSecondary,
+                            font: .subheadline.weight(.semibold)
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Rectangle()
+                    .fill(AppTheme.separator)
+                    .frame(width: 0.75, height: 34)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Circle().fill(cashBarColor).frame(width: 7, height: 7)
+                        Text(total > 0 && !isPrivacyMasked ? "Cash · \(cashPercent)%" : "Cash")
+                            .font(AppTheme.Typography.caption)
+                            .foregroundStyle(AppTheme.textSecondary)
+                    }
+                    if isPrivacyMasked {
+                        Text("••••")
+                            .font(AppTheme.Typography.primaryMetric)
+                            .foregroundStyle(AppTheme.textSecondary)
+                    } else {
+                        AmountText(
+                            amount: monthSummary.cashExpenses,
+                            colorOverride: monthSummary.cashExpenses > .zero ? AppTheme.textPrimary : AppTheme.textSecondary,
+                            font: .subheadline.weight(.semibold)
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    // MARK: - 6. Friend Balances (Visually Distinct Open Section)
+
+    private func friendBalancesSection(friendSummary: FriendLedgerSummary) -> some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            sectionHeaderRow(title: "Friend balances", actionTitle: "Friends") {
+                DeepLinkRouter.shared.requestedTab = .friends
+            }
+
+            HStack(alignment: .top, spacing: AppTheme.Spacing.lg) {
+                secondaryMetricBlock(
+                    label: "Owed to you",
+                    amount: friendSummary.totalOwedToMe,
+                    signed: false,
+                    color: friendSummary.totalOwedToMe > .zero ? AppTheme.positive : AppTheme.textSecondary
                 )
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
 
-                Divider()
+                Rectangle()
+                    .fill(AppTheme.separator)
+                    .frame(width: 0.75, height: 36)
 
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label("Total Income", systemImage: "arrow.down.left")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        AmountText(
-                            amount: personal.totalIncome,
-                            colorOverride: personal.totalIncome > 0 ? AppTheme.positive : AppTheme.neutral,
-                            font: .subheadline.weight(.semibold)
-                        )
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label("Total Expenses", systemImage: "arrow.up.right")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        AmountText(
-                            amount: personal.totalExpenses > 0 ? -personal.totalExpenses : .zero,
-                            colorOverride: personal.totalExpenses > 0 ? AppTheme.negative : AppTheme.neutral,
-                            font: .subheadline.weight(.semibold)
-                        )
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }
-    }
-
-    private func expenseMetricsGrid(_ personal: PersonalFinancialSummary) -> some View {
-        HStack(alignment: .top, spacing: AppTheme.Spacing.md) {
-            SummaryCardView {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Today's Expenses", systemImage: "calendar")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-
-                    AmountText(
-                        amount: personal.todayExpenses,
-                        colorOverride: personal.todayExpenses > 0 ? AppTheme.negative : AppTheme.neutral,
-                        font: .title3.weight(.bold)
-                    )
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                secondaryMetricBlock(
+                    label: "You owe",
+                    amount: friendSummary.totalIOwe,
+                    signed: false,
+                    color: friendSummary.totalIOwe > .zero ? AppTheme.negative : AppTheme.textSecondary
+                )
             }
 
-            SummaryCardView {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Monthly Expenses", systemImage: "calendar.badge.clock")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+            Divider()
+                .overlay(AppTheme.separator)
 
-                    AmountText(
-                        amount: personal.monthlyExpenses,
-                        colorOverride: personal.monthlyExpenses > 0 ? AppTheme.negative : AppTheme.neutral,
-                        font: .title3.weight(.bold)
-                    )
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    private func paymentSplitCard(_ personal: PersonalFinancialSummary) -> some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Expenses by Payment Method")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(PaymentMethod.upi.displayName, systemImage: PaymentMethod.upi.systemImage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        AmountText(
-                            amount: personal.upiExpenseTotal,
-                            colorOverride: personal.upiExpenseTotal > 0 ? .primary : AppTheme.neutral,
-                            font: .headline.weight(.semibold)
-                        )
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label(PaymentMethod.cash.displayName, systemImage: PaymentMethod.cash.systemImage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        AmountText(
-                            amount: personal.cashExpenseTotal,
-                            colorOverride: personal.cashExpenseTotal > 0 ? .primary : AppTheme.neutral,
-                            font: .headline.weight(.semibold)
-                        )
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-        }
-    }
-
-    private func friendLedgerOverviewCard(_ summary: FriendLedgerSummary) -> some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 12) {
+            Button {
+                DeepLinkRouter.shared.requestedTab = .friends
+            } label: {
                 HStack {
-                    Text("Friend Ledger")
+                    Text("Net friend position")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.textSecondary)
                     Spacer()
-                    AmountText(
-                        amount: summary.netBalance,
-                        signed: summary.netBalance != .zero,
-                        font: .subheadline.weight(.semibold)
-                    )
-                }
-
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Owed to You")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    if isPrivacyMasked {
+                        Text("••••")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(AppTheme.textSecondary)
+                            .accessibilityLabel("Amount hidden")
+                    } else {
                         AmountText(
-                            amount: summary.totalOwedToMe,
-                            colorOverride: summary.totalOwedToMe > 0 ? AppTheme.positive : AppTheme.neutral,
-                            font: .headline.weight(.semibold)
+                            amount: friendSummary.netBalance,
+                            signed: friendSummary.netBalance != .zero,
+                            font: .subheadline.weight(.semibold)
                         )
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("You Owe")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        AmountText(
-                            amount: summary.totalIOwe > 0 ? -summary.totalIOwe : .zero,
-                            colorOverride: summary.totalIOwe > 0 ? AppTheme.negative : AppTheme.neutral,
-                            font: .headline.weight(.semibold)
-                        )
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AppTheme.textTertiary)
                 }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
     }
+
+    // MARK: - 7. Recent Activity (Cardless Open Rows)
 
     private func recentActivitySection(_ recent: [Transaction]) -> some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Recent Transactions")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if !recent.isEmpty {
-                        Button("Add") {
-                            isPresentingAddSheet = true
-                        }
-                        .font(.caption.weight(.semibold))
-                    }
-                }
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+            sectionHeaderRow(
+                title: "Recent activity",
+                actionTitle: recent.isEmpty ? nil : "See all"
+            ) {
+                DeepLinkRouter.shared.requestedTab = .transactions
+            }
 
-                if recent.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Transactions Yet", systemImage: "indianrupeesign.circle")
-                    } description: {
-                        Text("Record your first UPI or Cash expense or income to start tracking.")
-                    } actions: {
-                        Button("Add Transaction") {
-                            isPresentingAddSheet = true
-                        }
-                        .buttonStyle(.borderedProminent)
+            if recent.isEmpty {
+                VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+                    Text("No transactions yet")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Text("Tap the Emerald Orb to capture an expense, scan a receipt, or speak a transaction.")
+                        .font(AppTheme.Typography.caption)
+                        .foregroundStyle(AppTheme.textSecondary)
+                    Button("Add Transaction") {
+                        isPresentingAddSheet = true
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                } else {
+                    .buttonStyle(.borderedProminent)
+                    .tint(AppTheme.brandEmerald)
+                    .padding(.top, 4)
+                }
+                .padding(.vertical, AppTheme.Spacing.sm)
+            } else {
+                VStack(spacing: 0) {
                     ForEach(recent) { transaction in
-                        if let ledgerEntry = transaction.ledgerEntry {
-                            Button {
-                                editingLedgerEntry = ledgerEntry
-                            } label: {
-                                TransactionRowView(transaction: transaction)
+                        Group {
+                            if let ledgerEntry = transaction.ledgerEntry {
+                                Button {
+                                    editingLedgerEntry = ledgerEntry
+                                } label: {
+                                    TransactionRowView(
+                                        transaction: transaction,
+                                        isPrivacyMasked: isPrivacyMasked
+                                    )
+                                }
+                                .buttonStyle(TactileButtonStyle(pressedScale: 0.99))
+                            } else {
+                                NavigationLink {
+                                    TransactionDetailView(transaction: transaction)
+                                } label: {
+                                    TransactionRowView(
+                                        transaction: transaction,
+                                        isPrivacyMasked: isPrivacyMasked
+                                    )
+                                }
+                                .buttonStyle(TactileButtonStyle(pressedScale: 0.99))
                             }
-                            .buttonStyle(TactileButtonStyle(pressedScale: 0.99))
-                        } else {
-                            NavigationLink {
-                                TransactionDetailView(transaction: transaction)
-                            } label: {
-                                TransactionRowView(transaction: transaction)
-                            }
-                            .buttonStyle(TactileButtonStyle(pressedScale: 0.99))
                         }
 
                         if transaction.id != recent.last?.id {
                             Divider()
+                                .overlay(AppTheme.separator)
+                                .padding(.leading, 52)
                         }
                     }
                 }
             }
         }
+    }
+
+    // MARK: - Shared Header & Helpers
+
+    private func sectionHeaderRow(
+        title: String,
+        actionTitle: String? = nil,
+        action: (() -> Void)? = nil
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(AppTheme.Typography.editorialDisplay)
+                .foregroundStyle(AppTheme.textPrimary)
+
+            Spacer()
+
+            if let actionTitle, let action {
+                Button(action: action) {
+                    HStack(spacing: 4) {
+                        Text(actionTitle)
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.brandEmerald)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+            }
+        }
+    }
+
+    private func recentMonthAnchors(count: Int = 6) -> [Date] {
+        let cal = Calendar.current
+        let base = cal.date(from: cal.dateComponents([.year, .month], from: .now)) ?? .now
+        return (0..<count).compactMap { offset in
+            cal.date(byAdding: .month, value: -offset, to: base)
+        }
+    }
+}
+
+private struct HomeSpendingActivitySection: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    let dailyPoints: [HomeView.DailySpendPoint]
+    let monthTitle: String
+    let isPrivacyMasked: Bool
+
+    @State private var chartMode: HomeView.ChartDisplayMode = .daily
+    @State private var selectedChartDate: Date?
+
+    private var displayedPoints: [HomeView.DailySpendPoint] {
+        guard chartMode == .cumulative else { return dailyPoints }
+        var runningTotal: Decimal = .zero
+        return dailyPoints.map { point in
+            runningTotal += point.amount
+            return HomeView.DailySpendPoint(
+                dayNumber: point.dayNumber,
+                date: point.date,
+                amount: runningTotal
+            )
+        }
+    }
+
+    var body: some View {
+        let points = displayedPoints
+        let hasSpend = dailyPoints.contains { $0.amount > .zero }
+        let cal = Calendar.current
+        let selectedPoint = selectedChartDate.flatMap { picked in
+            points.first { cal.isDate($0.date, inSameDayAs: picked) }
+        }
+
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Spending activity")
+                        .font(AppTheme.Typography.editorialDisplay)
+                        .foregroundStyle(AppTheme.textPrimary)
+
+                    if let selectedPoint, !isPrivacyMasked {
+                        Text("\(selectedPoint.date.formatted(.dateTime.month(.abbreviated).day())) · \(INRFormatter.string(from: selectedPoint.amount))")
+                            .font(AppTheme.Typography.caption.monospacedDigit())
+                            .foregroundStyle(AppTheme.brandEmerald)
+                    }
+                }
+
+                Spacer()
+
+                Menu {
+                    ForEach(HomeView.ChartDisplayMode.allCases) { mode in
+                        Button {
+                            performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
+                                chartMode = mode
+                            }
+                        } label: {
+                            if chartMode == mode {
+                                Label(mode.rawValue, systemImage: "checkmark")
+                            } else {
+                                Text(mode.rawValue)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(chartMode.rawValue)
+                            .font(.caption.weight(.semibold))
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 36)
+                    .background(Capsule().fill(AppTheme.secondarySurface))
+                }
+                .frame(minHeight: 44)
+                .accessibilityLabel("Chart mode, \(chartMode.rawValue)")
+            }
+
+            if isPrivacyMasked {
+                RoundedRectangle(cornerRadius: AppTheme.Radius.group, style: .continuous)
+                    .fill(AppTheme.surface.opacity(0.65))
+                    .frame(height: 132)
+                    .overlay {
+                        Label("Spending chart hidden in Privacy Mode", systemImage: "eye.slash")
+                            .font(AppTheme.Typography.caption)
+                            .foregroundStyle(AppTheme.textSecondary)
+                    }
+                    .accessibilityLabel("Spending chart hidden in Privacy Mode")
+            } else if !hasSpend {
+                Text("No personal expenses recorded in \(monthTitle).")
+                    .font(AppTheme.Typography.caption)
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, AppTheme.Spacing.lg)
+            } else {
+                let tickDates = axisTickDates(for: points)
+
+                Chart(points) { point in
+                    if chartMode == .daily {
+                        BarMark(
+                            x: .value("Date", point.date, unit: .day),
+                            y: .value("Spent", point.numericAmount),
+                            width: .ratio(0.62)
+                        )
+                        .cornerRadius(4)
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [
+                                    AppTheme.brandEmerald,
+                                    AppTheme.brandEmerald.opacity(colorScheme == .dark ? 0.58 : 0.75)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .opacity(selectedPoint == nil || selectedPoint?.id == point.id ? 1.0 : 0.35)
+                    } else {
+                        AreaMark(
+                            x: .value("Date", point.date, unit: .day),
+                            y: .value("Cumulative", point.numericAmount)
+                        )
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [
+                                    AppTheme.brandEmerald.opacity(0.28),
+                                    AppTheme.brandEmerald.opacity(0.02)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+
+                        LineMark(
+                            x: .value("Date", point.date, unit: .day),
+                            y: .value("Cumulative", point.numericAmount)
+                        )
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .foregroundStyle(AppTheme.brandEmerald)
+                    }
+                }
+                .chartXAxis {
+                    AxisMarks(values: tickDates) { value in
+                        AxisValueLabel {
+                            if let date = value.as(Date.self) {
+                                Text(date.formatted(.dateTime.month(.abbreviated).day()))
+                                    .font(.caption2)
+                                    .foregroundStyle(AppTheme.textSecondary)
+                            }
+                        }
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
+                            .foregroundStyle(AppTheme.ChartTokens.gridLineColor)
+                        AxisValueLabel {
+                            if let amount = value.as(Double.self) {
+                                Text(compactAxisLabel(amount))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(AppTheme.textSecondary)
+                            }
+                        }
+                    }
+                }
+                .chartXSelection(value: $selectedChartDate)
+                .frame(height: 124)
+                .accessibilityLabel("Spending activity chart for \(monthTitle)")
+            }
+        }
+        .animation(AppMotion.snappy(reduceMotion), value: chartMode)
+        .onChange(of: monthTitle) { _, _ in
+            selectedChartDate = nil
+        }
+    }
+
+    private func axisTickDates(for points: [HomeView.DailySpendPoint]) -> [Date] {
+        guard let first = points.first?.date, let last = points.last?.date else { return [] }
+        if points.count <= 3 { return points.map(\.date) }
+        let mid = points[points.count / 2].date
+        return [first, mid, last]
+    }
+
+    private func compactAxisLabel(_ value: Double) -> String {
+        if value == 0 { return "0" }
+        if value >= 100000 {
+            return String(format: "%.1fL", value / 100000.0)
+        }
+        if value >= 1000 {
+            return String(format: "%.0fk", value / 1000.0)
+        }
+        return String(format: "%.0f", value)
     }
 }
 
 #Preview {
     HomeView()
-        .modelContainer(for: [Transaction.self, Category.self, Friend.self, FriendLedgerEntry.self], inMemory: true)
+        .modelContainer(for: [Transaction.self, Category.self, Friend.self, FriendLedgerEntry.self, Budget.self], inMemory: true)
 }

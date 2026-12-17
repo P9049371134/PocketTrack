@@ -89,8 +89,13 @@ enum CSVExportService {
     /// Formats a CSV cell per RFC 4180 and neutralizes spreadsheet formula injection on text cells.
     private static func csvField(_ raw: String, isNumeric: Bool = false) -> String {
         var value = raw
-        if !isNumeric, let first = value.first, ["=", "+", "-", "@", "\t", "\r"].contains(first) {
-            value = "'" + value
+        if !isNumeric {
+            let trimmedLeading = value.drop(while: { $0 == " " || $0 == "\t" })
+            let startsUnsafe = value.first.map { ["=", "+", "-", "@", "\t", "\r", "\n"].contains($0) } == true
+            let trimmedStartsFormula = trimmedLeading.first.map { ["=", "+", "-", "@"].contains($0) } == true
+            if startsUnsafe || trimmedStartsFormula {
+                value = "'" + value
+            }
         }
 
         if value.contains(",") || value.contains("\"") || value.contains("\n") || value.contains("\r") {

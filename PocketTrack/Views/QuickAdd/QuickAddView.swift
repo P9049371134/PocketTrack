@@ -2,12 +2,13 @@
 //  QuickAddView.swift
 //  PocketTrack
 //
+//  One-handed Quick Add modal refined with the Quiet Financial Instrument design system:
+//  Hero INR amount focus, inline Done control, sensory feedback, and clean Friend Ledger switch.
+//
 
 import SwiftData
 import SwiftUI
 
-/// Dedicated one-handed Quick Add screen supporting Expense, Income, Friend Payment,
-/// and Friend Repayment with explicit confirmation before committing to SwiftData.
 struct QuickAddView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) private var modelContext
@@ -22,35 +23,30 @@ struct QuickAddView: View {
     @State private var stagedReceiptDraft: ReceiptExpenseDraft?
     @State private var activeReceiptDraft: ReceiptExpenseDraft?
     @State private var pendingSmartOverwriteDraft: SmartAddConfirmedDraft?
+    @State private var saveSuccessTrigger = 0
+    @State private var saveErrorTrigger = 0
     @FocusState private var isAmountFocused: Bool
     @ScaledMetric(relativeTo: .largeTitle) private var currencySymbolSize: CGFloat = 34
-    @ScaledMetric(relativeTo: .largeTitle) private var amountInputSize: CGFloat = 40
+    @ScaledMetric(relativeTo: .largeTitle) private var amountInputSize: CGFloat = 42
 
     init(draft: QuickAddDraft = QuickAddDraft()) {
         _viewModel = State(initialValue: QuickAddViewModel(draft: draft))
     }
 
     private var semanticAccentColor: Color {
-        switch viewModel.selectedType {
-        case .income:
-            return AppTheme.positive
-        case .expense:
-            return AppTheme.negative
-        case .friendPayment, .friendRepayment:
-            return viewModel.selectedLedgerKind.balanceSign > 0 ? AppTheme.positive : AppTheme.negative
-        }
+        AppTheme.brandEmerald
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: AppTheme.Spacing.lg) {
                     if !viewModel.incomingWarnings.isEmpty {
                         warningsBanner
                     }
 
                     typeSelectorCard
-                    amountInputCard
+                    amountHeroCard
                     paymentMethodCard
 
                     if viewModel.isPersonalTransaction {
@@ -66,17 +62,26 @@ struct QuickAddView: View {
                         InlineNoticeView(message: saveError, tone: .error)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(.horizontal, AppTheme.Spacing.gutter)
+                .padding(.top, AppTheme.Spacing.md)
+                .padding(.bottom, AppTheme.Spacing.xl)
                 .animation(AppMotion.snappy(reduceMotion), value: viewModel.selectedType)
                 .animation(AppMotion.snappy(reduceMotion), value: viewModel.isRepaymentExceedingDebt)
                 .animation(AppMotion.snappy(reduceMotion), value: viewModel.validationMessage)
             }
-            .background(AppTheme.screenBackground)
+            .background(EmeraldFlowBackdrop())
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Quick Add")
             .navigationBarTitleDisplayMode(.inline)
+            .sensoryFeedback(.success, trigger: saveSuccessTrigger) { _, _ in
+                AppAppearanceSettings.shared.hapticsEnabled
+            }
+            .sensoryFeedback(.error, trigger: saveErrorTrigger) { _, _ in
+                AppAppearanceSettings.shared.hapticsEnabled
+            }
+            .sensoryFeedback(.selection, trigger: viewModel.selectedType) { _, _ in
+                AppAppearanceSettings.shared.hapticsEnabled
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
@@ -100,13 +105,6 @@ struct QuickAddView: View {
                         Label("Scan Receipt", systemImage: "doc.viewfinder")
                     }
                     .accessibilityLabel("Scan Receipt")
-                }
-
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") {
-                        isAmountFocused = false
-                    }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -192,25 +190,25 @@ struct QuickAddView: View {
                 ForEach(viewModel.incomingWarnings, id: \.self) { warning in
                     Text("• \(warning)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.textSecondary)
                 }
             }
         }
     }
 
     private var typeSelectorCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
+        SummaryCardView(padding: AppTheme.Spacing.md) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
                 Text("Transaction Type")
                     .font(AppTheme.Typography.fieldLabel)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.textSecondary)
 
                 LazyVGrid(
                     columns: [
-                        GridItem(.flexible(), spacing: 8),
-                        GridItem(.flexible(), spacing: 8)
+                        GridItem(.flexible(), spacing: AppTheme.Spacing.sm),
+                        GridItem(.flexible(), spacing: AppTheme.Spacing.sm)
                     ],
-                    spacing: 8
+                    spacing: AppTheme.Spacing.sm
                 ) {
                     ForEach(TransactionType.allCases) { type in
                         let isSelected = viewModel.selectedType == type
@@ -230,14 +228,14 @@ struct QuickAddView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .padding(.horizontal, 8)
                             .background(
-                                RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                                    .fill(isSelected ? Color.accentColor.opacity(0.16) : AppTheme.controlBackground)
+                                RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                                    .fill(isSelected ? AppTheme.brandEmerald.opacity(0.14) : AppTheme.controlBackground)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                                    .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                                RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                                    .strokeBorder(isSelected ? AppTheme.brandEmerald : Color.clear, lineWidth: 1.5)
                             )
-                            .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                            .foregroundStyle(isSelected ? AppTheme.brandEmerald : AppTheme.textPrimary)
                         }
                         .buttonStyle(TactileButtonStyle())
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -247,33 +245,43 @@ struct QuickAddView: View {
         }
     }
 
-    private var amountInputCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
+    private var amountHeroCard: some View {
+        HeroSurfaceView {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
                 HStack {
                     Text("Amount (INR)")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(AppTheme.Typography.fieldLabel)
+                        .foregroundStyle(AppTheme.textSecondary)
+
                     Spacer()
-                    if let outstanding = viewModel.applicableOutstandingDebt, outstanding > .zero {
+
+                    if isAmountFocused {
+                        Button("Done") {
+                            isAmountFocused = false
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.brandEmerald)
+                    } else if let outstanding = viewModel.applicableOutstandingDebt, outstanding > .zero {
                         Button("Settle \(INRFormatter.string(from: outstanding))") {
                             viewModel.fillOutstandingDebt()
                         }
                         .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.brandEmerald)
                     }
                 }
 
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: AppTheme.Spacing.sm) {
                     Text("₹")
                         .font(.system(size: currencySymbolSize, weight: .bold, design: .rounded))
-                        .foregroundStyle(semanticAccentColor)
+                        .foregroundStyle(AppTheme.textPrimary)
 
                     TextField("0", text: $viewModel.amountText)
                         .keyboardType(.decimalPad)
                         .focused($isAmountFocused)
+                        .tint(AppTheme.brandEmerald)
                         .font(.system(size: amountInputSize, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(AppTheme.textPrimary)
                 }
 
                 if viewModel.isRepaymentExceedingDebt {
@@ -281,7 +289,7 @@ struct QuickAddView: View {
                         Text("Record excess amount as a new loan/advance")
                             .font(.caption.weight(.medium))
                     }
-                    .tint(Color.accentColor)
+                    .tint(AppTheme.brandEmerald)
                 }
 
                 if let validationMessage = viewModel.validationMessage {
@@ -304,15 +312,15 @@ struct QuickAddView: View {
 
     private var friendSelectorCard: some View {
         SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
                 Text("Friend")
                     .font(AppTheme.Typography.fieldLabel)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.textSecondary)
 
                 if friends.isEmpty {
                     Text("No friends added yet. Add a friend in the Friends tab first.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.textSecondary)
                 } else {
                     Menu {
                         ForEach(friends) { friend in
@@ -334,7 +342,7 @@ struct QuickAddView: View {
                             }
                             Text(viewModel.selectedFriend?.name ?? "Select Friend")
                                 .font(.headline)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(AppTheme.textPrimary)
                                 .lineLimit(1)
                             Spacer()
                             if let friend = viewModel.selectedFriend {
@@ -346,9 +354,9 @@ struct QuickAddView: View {
                             }
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(AppTheme.textSecondary)
                         }
-                        .frame(minHeight: 40)
+                        .frame(minHeight: 44)
                     }
                 }
             }
@@ -357,12 +365,12 @@ struct QuickAddView: View {
 
     private var friendDirectionCard: some View {
         SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
                 Text("Ledger Direction")
                     .font(AppTheme.Typography.fieldLabel)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.textSecondary)
 
-                VStack(spacing: 8) {
+                VStack(spacing: AppTheme.Spacing.sm) {
                     ForEach(viewModel.availableLedgerKinds) { kind in
                         let isSelected = viewModel.selectedLedgerKind == kind
                         let tint = kind.balanceSign > 0 ? AppTheme.positive : AppTheme.negative
@@ -382,7 +390,7 @@ struct QuickAddView: View {
 
                                 Text(kind.displayName)
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(AppTheme.textPrimary)
 
                                 Spacer()
 
@@ -391,14 +399,15 @@ struct QuickAddView: View {
                                         .foregroundStyle(tint)
                                 }
                             }
-                            .padding(.horizontal, 12)
+                            .padding(.horizontal, AppTheme.Spacing.md)
                             .padding(.vertical, 10)
+                            .frame(minHeight: 44)
                             .background(
-                                RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
+                                RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
                                     .fill(isSelected ? tint.opacity(0.10) : AppTheme.controlBackground.opacity(0.5))
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
+                                RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
                                     .strokeBorder(isSelected ? tint : Color.clear, lineWidth: 1.5)
                             )
                         }
@@ -412,20 +421,21 @@ struct QuickAddView: View {
 
     private var detailsCard: some View {
         SummaryCardView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
                 DatePicker(
                     "Date & Time",
                     selection: $viewModel.date,
                     displayedComponents: [.date, .hourAndMinute]
                 )
-                .font(.subheadline.weight(.medium))
+                .font(AppTheme.Typography.rowTitle)
 
                 Divider()
+                    .overlay(AppTheme.separator)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Note")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(AppTheme.Typography.fieldLabel)
+                        .foregroundStyle(AppTheme.textSecondary)
 
                     TextField("Add a note (optional)", text: $viewModel.note, axis: .vertical)
                         .lineLimit(1...3)
@@ -439,12 +449,15 @@ struct QuickAddView: View {
         StickyActionBar(
             title: viewModel.confirmButtonTitle,
             subtitle: viewModel.confirmationSummary,
-            tint: semanticAccentColor,
-            isDisabled: viewModel.isSaving || viewModel.hasSaved
+            tint: AppTheme.brandEmerald,
+            isDisabled: !viewModel.isAmountValid || viewModel.isSaving || viewModel.hasSaved
         ) {
             isAmountFocused = false
             if viewModel.confirmAndSave(in: modelContext) {
+                saveSuccessTrigger += 1
                 dismiss()
+            } else {
+                saveErrorTrigger += 1
             }
         }
     }

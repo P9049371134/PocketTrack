@@ -6,59 +6,109 @@
 import SwiftData
 import SwiftUI
 
-/// Root five-tab navigation container for PocketTrack.
+/// Root five-tab navigation container for PocketTrack: Home, Transactions, Friends, Reports, AI.
 struct MainTabView: View {
     enum Tab: Hashable {
         case home
         case transactions
         case friends
         case reports
-        case settings
+        case ai
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
-    @Query(sort: \Budget.createdAt) private var budgets: [Budget]
-    @Query(sort: \Transaction.date, order: .reverse) private var transactions: [Transaction]
 
     @Bindable private var deepLinkRouter = DeepLinkRouter.shared
+    @Bindable private var appLockController = AppLockController.shared
+    @Bindable private var localModelManager = LocalModelManager.shared
     @State private var stagedReceiptDraft: ReceiptExpenseDraft?
     @State private var activeScannedReceiptDraft: ReceiptExpenseDraft?
     @State private var stagedSmartDraft: SmartAddConfirmedDraft?
     @State private var activeSmartPersonalDraft: SmartPersonalTransactionDraft?
     @State private var activeSmartFriendDraft: SmartFriendLedgerDraft?
+    @State private var isPresentingVoiceCapture = false
+    @State private var stagedVoiceTranscript: String?
+    @State private var innerTabSafeAreaBottom: CGFloat = 0
+    @State private var isKeyboardVisible = false
 
     var body: some View {
-        TabView(selection: $deepLinkRouter.requestedTab) {
-            HomeView()
-                .tabItem {
-                    Label("Home", systemImage: "house.fill")
-                }
-                .tag(Tab.home)
+        GeometryReader { rootGeo in
+            let orbLayout = FloatingOrbLayoutCalculator.metrics(
+                containerSafeBottom: rootGeo.safeAreaInsets.bottom,
+                reportedTabSafeBottom: innerTabSafeAreaBottom,
+                isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+            )
 
-            TransactionsView()
-                .tabItem {
-                    Label("Transactions", systemImage: "arrow.left.arrow.right")
-                }
-                .tag(Tab.transactions)
+            ZStack(alignment: .bottomTrailing) {
+                TabView(selection: $deepLinkRouter.requestedTab) {
+                    HomeView()
+                        .publishesTabBarSafeArea(isActive: deepLinkRouter.requestedTab == .home)
+                        .tabItem {
+                            Label("Home", systemImage: "house.fill")
+                        }
+                        .tag(Tab.home)
 
-            FriendsView()
-                .tabItem {
-                    Label("Friends", systemImage: "person.2.fill")
-                }
-                .tag(Tab.friends)
+                    TransactionsView()
+                        .publishesTabBarSafeArea(isActive: deepLinkRouter.requestedTab == .transactions)
+                        .tabItem {
+                            Label("Transactions", systemImage: "arrow.left.arrow.right")
+                        }
+                        .tag(Tab.transactions)
 
-            ReportsView()
-                .tabItem {
-                    Label("Reports", systemImage: "chart.bar.fill")
-                }
-                .tag(Tab.reports)
+                    FriendsView()
+                        .publishesTabBarSafeArea(isActive: deepLinkRouter.requestedTab == .friends)
+                        .tabItem {
+                            Label("Friends", systemImage: "person.2.fill")
+                        }
+                        .tag(Tab.friends)
 
-            SettingsView()
-                .tabItem {
-                    Label("Settings", systemImage: "gearshape.fill")
+                    ReportsView()
+                        .publishesTabBarSafeArea(isActive: deepLinkRouter.requestedTab == .reports)
+                        .tabItem {
+                            Label("Reports", systemImage: "chart.bar.fill")
+                        }
+                        .tag(Tab.reports)
+
+                    AIChatView(isEmbeddedInTab: true)
+                        .tabItem {
+                            Label("AI", systemImage: "sparkles")
+                        }
+                        .tag(Tab.ai)
                 }
-                .tag(Tab.settings)
+                .tint(AppTheme.brandEmerald)
+
+                if shouldShowEmeraldOrb {
+                    EmeraldOrbControl(
+                        isVisible: shouldShowEmeraldOrb,
+                        isInferring: AmbientRuntimeObserver.shared.isLocalInferenceActive,
+                        orbVisualSize: orbLayout.orbDiameter,
+                        trailingMargin: orbLayout.trailingMargin,
+                        bottomClearance: orbLayout.bottomOffsetFromContainerSafeArea,
+                        isScrollDimmed: deepLinkRouter.isPrimaryScrollInMotion
+                    ) { action in
+                        handleOrbAction(action)
+                    }
+                    .ignoresSafeArea(.keyboard)
+                    .transition(.opacity)
+                }
+            }
+            .onPreferenceChange(TabBarSafeAreaBottomPreferenceKey.self) { bottom in
+                if bottom > 0 && abs(bottom - innerTabSafeAreaBottom) > 0.5 {
+                    innerTabSafeAreaBottom = bottom
+                }
+            }
+        }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: UIResponder.keyboardWillShowNotification) {
+                isKeyboardVisible = true
+            }
+        }
+        .task {
+            for await _ in NotificationCenter.default.notifications(named: UIResponder.keyboardWillHideNotification) {
+                isKeyboardVisible = false
+            }
         }
         .sheet(item: $deepLinkRouter.activeQuickAddDraft) { draft in
             QuickAddView(draft: draft)
@@ -112,27 +162,40 @@ struct MainTabView: View {
         .sheet(isPresented: $deepLinkRouter.isPresentingAIAssistant) {
             AIChatView()
         }
-        .task {
-            await BudgetService.evaluateAndNotifyIfNeeded(
-                budgets: budgets,
-                transactions: transactions,
-                in: modelContext
+        .sheet(
+            isPresented: $isPresentingVoiceCapture,
+            onDismiss: {
+                if let confirmed = stagedSmartDraft {
+                    stagedSmartDraft = nil
+                    switch confirmed {
+                    case .personal(let draft):
+                        activeSmartPersonalDraft = draft
+                    case .friendLedger(let draft):
+                        activeSmartFriendDraft = draft
+                    }
+                } else if let text = stagedVoiceTranscript {
+                    stagedVoiceTranscript = nil
+                    deepLinkRouter.presentSmartAdd(SmartAddLaunchRequest(initialText: text))
+                }
+            }
+        ) {
+            VoiceCaptureView(
+                onProceedDirect: { confirmed in
+                    stagedSmartDraft = confirmed
+                },
+                onProceedToSmartReview: { text in
+                    stagedVoiceTranscript = text
+                }
             )
+        }
+        .task {
+            BudgetService.scheduleAlertEvaluationIfNeeded(in: modelContext)
             WidgetSnapshotService.scheduleRefresh(in: modelContext)
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 WidgetSnapshotService.scheduleRefresh(in: modelContext)
                 BudgetService.scheduleAlertEvaluationIfNeeded(in: modelContext)
-            }
-        }
-        .onChange(of: transactions.count) { _, _ in
-            Task {
-                await BudgetService.evaluateAndNotifyIfNeeded(
-                    budgets: budgets,
-                    transactions: transactions,
-                    in: modelContext
-                )
             }
         }
         .alert(
@@ -163,6 +226,34 @@ struct MainTabView: View {
             }
         } message: {
             Text(deepLinkRouter.unsupportedURLMessage ?? "")
+        }
+    }
+
+    private var shouldShowEmeraldOrb: Bool {
+        deepLinkRouter.requestedTab != .ai
+            && !deepLinkRouter.isOrbSuppressed
+            && !isKeyboardVisible
+            && !appLockController.isLocked
+            && !isPresentingVoiceCapture
+            && deepLinkRouter.activeQuickAddDraft == nil
+            && deepLinkRouter.activeSmartAddRequest == nil
+            && activeSmartPersonalDraft == nil
+            && activeSmartFriendDraft == nil
+            && !deepLinkRouter.isPresentingReceiptScanner
+            && activeScannedReceiptDraft == nil
+            && !deepLinkRouter.isPresentingAIAssistant
+    }
+
+    private func handleOrbAction(_ action: EmeraldOrbAction) {
+        switch action {
+        case .quickCapture:
+            deepLinkRouter.presentQuickAdd(QuickAddDraft())
+        case .scanReceipt:
+            deepLinkRouter.isPresentingReceiptScanner = true
+        case .voiceCapture:
+            isPresentingVoiceCapture = true
+        case .askAI:
+            deepLinkRouter.requestedTab = .ai
         }
     }
 }

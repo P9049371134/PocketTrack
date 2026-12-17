@@ -80,26 +80,37 @@ struct FriendAppEntity: AppEntity, Sendable {
 }
 
 struct FriendAppEntityQuery: EntityQuery {
-    func entities(for identifiers: [UUID]) async throws -> [FriendAppEntity] {
-        await MainActor.run {
-            guard let context = PersistenceController.activeContainer?.mainContext else {
-                return []
-            }
-            let friends = (try? context.fetch(FetchDescriptor<Friend>(sortBy: [SortDescriptor(\.name)]))) ?? []
+    @MainActor
+    static func resolveEntities(
+        for identifiers: [UUID]? = nil,
+        container: ModelContainer? = nil,
+        isAppLockEnabled: Bool? = nil
+    ) -> [FriendAppEntity] {
+        let resolvedLockEnabled = isAppLockEnabled ?? AppLockController.shared.isAppLockEnabled
+        let resolvedContainer = container ?? PersistenceController.activeContainer
+        guard !resolvedLockEnabled,
+              let context = resolvedContainer?.mainContext else {
+            return []
+        }
+        let friends = (try? context.fetch(FetchDescriptor<Friend>(sortBy: [SortDescriptor(\.name)]))) ?? []
+        if let identifiers {
             let idSet = Set(identifiers)
             return friends
                 .filter { idSet.contains($0.id) }
                 .map { FriendAppEntity(id: $0.id, name: $0.name) }
         }
+        return friends.map { FriendAppEntity(id: $0.id, name: $0.name) }
+    }
+
+    func entities(for identifiers: [UUID]) async throws -> [FriendAppEntity] {
+        await MainActor.run {
+            Self.resolveEntities(for: identifiers)
+        }
     }
 
     func suggestedEntities() async throws -> [FriendAppEntity] {
         await MainActor.run {
-            guard let context = PersistenceController.activeContainer?.mainContext else {
-                return []
-            }
-            let friends = (try? context.fetch(FetchDescriptor<Friend>(sortBy: [SortDescriptor(\.name)]))) ?? []
-            return friends.map { FriendAppEntity(id: $0.id, name: $0.name) }
+            Self.resolveEntities()
         }
     }
 }

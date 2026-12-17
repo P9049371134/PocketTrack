@@ -1,70 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23505" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="01J-lp-oVM">
-    <device id="retina6_12" orientation="portrait" appearance="light"/>
-    <dependencies>
-        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23507"/>
-        <capability name="Named colors" minToolsVersion="9.0"/>
-        <capability name="Safe area layout guides" minToolsVersion="9.0"/>
-        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
-    </dependencies>
-    <scenes>
-        <!--View Controller-->
-        <scene sceneID="EHf-IW-A2E">
-            <objects>
-                <viewController id="01J-lp-oVM" sceneMemberID="viewController">
-                    <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
-                        <rect key="frame" x="0.0" y="0.0" width="393" height="852"/>
-                        <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                        <subviews>
-                            <stackView opaque="NO" contentMode="scaleToFill" axis="vertical" alignment="center" spacing="16" translatesAutoresizingMaskIntoConstraints="NO" id="pT3-st-kVw">
-                                <rect key="frame" x="76.666666666666686" y="328" width="240" height="196"/>
-                                <subviews>
-                                    <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="LaunchIcon" translatesAutoresizingMaskIntoConstraints="NO" id="pT3-ic-001">
-                                        <rect key="frame" x="64" y="0.0" width="112" height="112"/>
-                                        <constraints>
-                                            <constraint firstAttribute="width" constant="112" id="wId-112"/>
-                                            <constraint firstAttribute="height" constant="112" id="hId-112"/>
-                                        </constraints>
-                                    </imageView>
-                                    <stackView opaque="NO" contentMode="scaleToFill" axis="vertical" alignment="center" spacing="6" translatesAutoresizingMaskIntoConstraints="NO" id="pT3-tx-stk">
-                                        <rect key="frame" x="0.0" y="128" width="240" height="68"/>
-                                        <subviews>
-                                            <label opaque="NO" clipsSubviews="YES" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="PocketTrack" textAlignment="center" lineBreakMode="tailTruncation" baselineAdjustment="alignBaselines" minimumScaleFactor="0.75" translatesAutoresizingMaskIntoConstraints="NO" id="pT3-lb-ttl">
-                                                <rect key="frame" x="28" y="0.0" width="184" height="38"/>
-                                                <fontDescription key="fontDescription" type="boldSystem" pointSize="30"/>
-                                                <color key="textColor" red="1" green="1" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-                                                <nil key="highlightedColor"/>
-                                            </label>
-                                            <label opaque="NO" clipsSubviews="YES" userInteractionEnabled="NO" contentMode="left" horizontalHuggingPriority="251" verticalHuggingPriority="251" text="Your Money. Your Track." textAlignment="center" lineBreakMode="tailTruncation" numberOfLines="0" baselineAdjustment="alignBaselines" minimumScaleFactor="0.8" translatesAutoresizingMaskIntoConstraints="NO" id="pT3-lb-sub">
-                                                <rect key="frame" x="24" y="44" width="192" height="24"/>
-                                                <fontDescription key="fontDescription" type="system" weight="medium" pointSize="16"/>
-                                                <color key="textColor" red="0.65490196078431373" green="0.95294117647058818" blue="0.81568627450980391" alpha="0.90000000000000002" colorSpace="custom" customColorSpace="sRGB"/>
-                                                <nil key="highlightedColor"/>
-                                            </label>
-                                        </subviews>
-                                    </stackView>
-                                </subviews>
-                            </stackView>
-                        </subviews>
-                        <viewLayoutGuide key="safeArea" id="Bcu-3y-fUS"/>
-                        <color key="backgroundColor" name="LaunchBackground"/>
-                        <constraints>
-                            <constraint firstItem="pT3-st-kVw" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="cX-001"/>
-                            <constraint firstItem="pT3-st-kVw" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="cY-001"/>
-                            <constraint firstItem="pT3-st-kVw" firstAttribute="leading" relation="greaterThanOrEqual" secondItem="Bcu-3y-fUS" secondAttribute="leading" constant="24" id="lD-001"/>
-                            <constraint firstItem="Bcu-3y-fUS" firstAttribute="trailing" relation="greaterThanOrEqual" secondItem="pT3-st-kVw" secondAttribute="trailing" constant="24" id="tR-001"/>
-                        </constraints>
-                    </view>
-                </viewController>
-                <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
-            </objects>
-            <point key="canvasLocation" x="53" y="375"/>
-        </scene>
-    </scenes>
-    <resources>
-        <image name="LaunchIcon" width="1024" height="1024"/>
-        <namedColor name="LaunchBackground">
-            <color red="0.043137254901960784" green="0.090196078431372548" blue="0.17254901960784313" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
-        </namedColor>
-    </resources>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23094" targetRuntime="iOS.CocoaTouch" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" colorMatched="YES" initialViewController="ABC-12-Def">
+<device id="retina6_12" orientation="portrait" appearance="light"/>
+<dependencies><deployment identifier="iOS"/><plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23084"/><capability name="Named colors" minToolsVersion="9.0"/></dependencies>
+<scenes><scene sceneID="Abc-11-Abc"><objects>
+<viewController id="ABC-12-Def" sceneMemberID="viewController"><view key="view" contentMode="scaleToFill" id="Aaa-22-Bbb">
+<rect key="frame" x="0" y="0" width="393" height="852"/>
+<autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+<subviews><imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="EmeraldPocketLaunchLogo" translatesAutoresizingMaskIntoConstraints="NO" id="Orb-33-Img">
+<rect key="frame" x="124.5" y="354" width="144" height="144"/>
+<constraints>
+<constraint firstAttribute="width" constant="144" id="Orb-144-Wid"/>
+<constraint firstAttribute="height" constant="144" id="Orb-144-Hei"/>
+</constraints>
+</imageView></subviews>
+<color key="backgroundColor" name="LaunchCanvas"/>
+<constraints><constraint firstItem="Orb-33-Img" firstAttribute="centerX" secondItem="Aaa-22-Bbb" secondAttribute="centerX" id="Pos-12-Hor"/><constraint firstItem="Orb-33-Img" firstAttribute="centerY" secondItem="Aaa-22-Bbb" secondAttribute="centerY" id="Pos-12-Ver"/></constraints>
+</view></viewController><placeholder placeholderIdentifier="IBFirstResponder" id="Res-11-Def" sceneMemberID="firstResponder"/>
+</objects></scene></scenes>
+<resources><image name="EmeraldPocketLaunchLogo" width="144" height="144"/><namedColor name="LaunchCanvas"><color red="0.918" green="0.957" blue="0.949" alpha="1" colorSpace="custom" customColorSpace="sRGB"/></namedColor></resources>
 </document>

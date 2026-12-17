@@ -2,19 +2,27 @@
 //  FriendFormView.swift
 //  PocketTrack
 //
+//  Editorial Emerald Intelligence Add / Edit Friend form with avatar photo picker
+//  and duplicate-save protection.
+//
 
 import PhotosUI
 import SwiftData
 import SwiftUI
 
 struct FriendFormView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
 
     @State private var viewModel: FriendFormViewModel
     @State private var selectedPhotoItem: PhotosPickerItem?
-    @FocusState private var isNameFocused: Bool
+    @FocusState private var focusedField: Field?
+
+    private enum Field {
+        case name
+        case phone
+        case note
+    }
 
     init(friend: Friend? = nil) {
         _viewModel = State(initialValue: FriendFormViewModel(friend: friend))
@@ -22,80 +30,116 @@ struct FriendFormView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                profilePhotoSection
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AppTheme.Spacing.lg) {
+                        avatarHeroSection
 
-                Section("Friend Details") {
-                    TextField("Name", text: $viewModel.name)
-                        .focused($isNameFocused)
-                        .textContentType(.name)
-                        .textInputAutocapitalization(.words)
-
-                    if let validationMessage = viewModel.validationMessage {
-                        InlineNoticeView(message: validationMessage, tone: .error)
-                    }
-
-                    TextField("Phone Number (optional)", text: $viewModel.phoneNumber)
-                        .keyboardType(.phonePad)
-                        .textContentType(.telephoneNumber)
-
-                    TextField("Note (optional)", text: $viewModel.note, axis: .vertical)
-                        .lineLimit(1...3)
-                }
-
-                if let existing = viewModel.editingFriend {
-                    Section("Record Info") {
-                        LabeledContent("Added") {
-                            Text(existing.createdAt, format: .dateTime.day().month(.abbreviated).year())
+                        if let validation = viewModel.validationMessage {
+                            InlineNoticeView(message: validation, tone: .error)
                         }
-                        LabeledContent("Ledger Entries", value: "\(existing.ledgerEntries.count)")
-                    }
-                }
 
-                if let saveError = viewModel.saveErrorMessage {
-                    Section {
-                        VStack(alignment: .leading, spacing: 8) {
+                        if let photoError = viewModel.photoErrorMessage {
+                            InlineNoticeView(message: photoError, tone: .error)
+                        }
+
+                        if let saveError = viewModel.saveErrorMessage {
                             InlineNoticeView(message: saveError, tone: .error)
-                            HStack(spacing: 12) {
-                                Button("Retry") {
-                                    if viewModel.save(in: modelContext) {
-                                        dismiss()
-                                    }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(viewModel.isSaving)
+                        }
 
-                                Button("Cancel", role: .cancel) {
-                                    dismiss()
+                        SummaryCardView {
+                            VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Name")
+                                        .font(AppTheme.Typography.fieldLabel)
+                                        .foregroundStyle(AppTheme.textSecondary)
+
+                                    TextField("Friend's name", text: $viewModel.name)
+                                        .focused($focusedField, equals: .name)
+                                        .textContentType(.name)
+                                        .submitLabel(.next)
+                                        .onSubmit { focusedField = .phone }
+                                        .font(.body)
+                                        .padding(.horizontal, AppTheme.Spacing.md)
+                                        .frame(minHeight: 44)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                                                .fill(AppTheme.controlBackground)
+                                        )
                                 }
-                                .buttonStyle(.bordered)
+
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Phone (Optional)")
+                                        .font(AppTheme.Typography.fieldLabel)
+                                        .foregroundStyle(AppTheme.textSecondary)
+
+                                    TextField("Phone number", text: $viewModel.phoneNumber)
+                                        .focused($focusedField, equals: .phone)
+                                        .keyboardType(.phonePad)
+                                        .textContentType(.telephoneNumber)
+                                        .font(.body)
+                                        .padding(.horizontal, AppTheme.Spacing.md)
+                                        .frame(minHeight: 44)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                                                .fill(AppTheme.controlBackground)
+                                        )
+                                }
+
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Note (Optional)")
+                                        .font(AppTheme.Typography.fieldLabel)
+                                        .foregroundStyle(AppTheme.textSecondary)
+
+                                    TextField("Shared flat, roommate, trip…", text: $viewModel.note, axis: .vertical)
+                                        .focused($focusedField, equals: .note)
+                                        .lineLimit(2...4)
+                                        .font(.body)
+                                        .padding(.horizontal, AppTheme.Spacing.md)
+                                        .padding(.vertical, 10)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                                                .fill(AppTheme.controlBackground)
+                                        )
+                                }
                             }
                         }
                     }
+                    .padding(.horizontal, AppTheme.Spacing.gutter)
+                    .padding(.vertical, AppTheme.Spacing.lg)
+                }
+                .scrollDismissesKeyboard(.interactively)
+
+                StickyActionBar(
+                    title: viewModel.isSaving ? "Saving…" : viewModel.saveButtonTitle,
+                    isDisabled: viewModel.isSaving || viewModel.hasSaved
+                ) {
+                    if viewModel.save(in: modelContext) {
+                        dismiss()
+                    }
                 }
             }
+            .background(EmeraldFlowBackdrop())
             .navigationTitle(viewModel.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
+                    Button("Cancel") { dismiss() }
                 }
 
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(viewModel.saveButtonTitle) {
+                    Button(viewModel.isEditing ? "Save" : "Add") {
                         if viewModel.save(in: modelContext) {
                             dismiss()
                         }
                     }
                     .fontWeight(.semibold)
-                    .disabled(viewModel.isSaving)
+                    .disabled(viewModel.isSaving || viewModel.hasSaved)
                 }
-            }
-            .onAppear {
-                if !viewModel.isEditing {
-                    isNameFocused = true
+
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { focusedField = nil }
                 }
             }
             .onChange(of: selectedPhotoItem) { _, newItem in
@@ -110,59 +154,46 @@ struct FriendFormView: View {
                 }
             }
         }
-        .animation(AppMotion.smooth(reduceMotion), value: viewModel.hasDisplayedPhoto)
-        .animation(AppMotion.snappy(reduceMotion), value: viewModel.validationMessage)
-        .presentationDragIndicator(.visible)
     }
 
-    private var profilePhotoSection: some View {
-        Section("Profile Photo") {
-            VStack(spacing: 12) {
-                FriendAvatarView(
-                    name: viewModel.name.isEmpty ? "F" : viewModel.name,
-                    photoFilename: viewModel.activePhotoFilenameForDisplay,
-                    accentColor: Color.accentColor,
-                    size: 84,
-                    previewImageData: viewModel.pendingPhotoData
-                )
+    private var avatarHeroSection: some View {
+        VStack(spacing: AppTheme.Spacing.md) {
+            FriendAvatarView(
+                name: viewModel.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Friend" : viewModel.name,
+                photoFilename: viewModel.activePhotoFilenameForDisplay,
+                accentColor: AppTheme.brandEmerald,
+                size: 84,
+                previewImageData: viewModel.pendingPhotoData
+            )
 
-                HStack(spacing: 12) {
-                    PhotosPicker(
-                        selection: $selectedPhotoItem,
-                        matching: .images,
-                        photoLibrary: .shared()
-                    ) {
-                        Label(
-                            viewModel.hasDisplayedPhoto ? "Change Photo" : "Add Profile Photo",
-                            systemImage: "photo.on.rectangle"
-                        )
-                        .font(.subheadline.weight(.medium))
-                    }
-                    .buttonStyle(.bordered)
-
-                    if viewModel.hasDisplayedPhoto {
-                        Button(role: .destructive) {
-                            viewModel.removePhoto()
-                        } label: {
-                            Label("Remove Photo", systemImage: "trash")
-                                .font(.subheadline.weight(.medium))
-                        }
-                        .buttonStyle(.bordered)
-                    }
+            HStack(spacing: AppTheme.Spacing.sm) {
+                PhotosPicker(
+                    selection: $selectedPhotoItem,
+                    matching: .images,
+                    photoLibrary: .shared()
+                ) {
+                    Label(
+                        viewModel.hasDisplayedPhoto ? "Change Photo" : "Add Photo",
+                        systemImage: "photo.on.rectangle"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .frame(minHeight: 38)
                 }
+                .buttonStyle(.bordered)
+                .tint(AppTheme.brandEmerald)
 
-                Text("Choose a photo from your gallery (stored offline on device).")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-
-                if let photoError = viewModel.photoErrorMessage {
-                    InlineNoticeView(message: photoError, tone: .error)
+                if viewModel.hasDisplayedPhoto {
+                    Button("Remove", role: .destructive) {
+                        viewModel.removePhoto()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: 38)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, AppTheme.Spacing.xs)
     }
 }
 

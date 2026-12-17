@@ -16,8 +16,7 @@ import Testing
 @MainActor
 struct PocketTrackAIRealInferenceTests {
     private static let candidateModelPaths: [String] = [
-        ProcessInfo.processInfo.environment["POCKETTRACK_EVAL_MODEL_PATH"] ?? "",
-        Bundle.main.bundleURL.appendingPathComponent("Models/Qwen3.5-2B-Q4_K_M.gguf").path
+        ProcessInfo.processInfo.environment["POCKETTRACK_EVAL_MODEL_PATH"] ?? ""
     ]
 
     private func resolvedModelURL() -> URL? {

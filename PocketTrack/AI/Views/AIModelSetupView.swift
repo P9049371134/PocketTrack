@@ -100,7 +100,9 @@ struct AIModelSetupView: View {
                 }
             }
         }
-        .background(AppTheme.screenBackground)
+        .scrollContentBackground(.hidden)
+        .background(EmeraldFlowBackdrop())
+        .hidesFloatingEmeraldOrb()
         .navigationTitle("Offline AI Models")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

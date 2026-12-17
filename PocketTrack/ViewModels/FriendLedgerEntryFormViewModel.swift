@@ -33,9 +33,17 @@ final class FriendLedgerEntryFormViewModel {
     var date: Date = .now
     var allowExcessAsAdvance: Bool = false
 
+    struct CommitOutcome: Equatable, Sendable {
+        let didSettleBalance: Bool
+        let friendID: UUID
+        let friendName: String
+    }
+
     var validationMessage: String?
     var saveErrorMessage: String?
     private(set) var isSaving = false
+    private(set) var hasSaved = false
+    private(set) var lastCommitOutcome: CommitOutcome?
     private var hasAttemptedSave = false
 
     var isEditing: Bool {
@@ -167,13 +175,16 @@ final class FriendLedgerEntryFormViewModel {
     }
 
     func save(in modelContext: ModelContext) -> Bool {
-        guard !isSaving else { return false }
+        guard !isSaving, !hasSaved else { return false }
         hasAttemptedSave = true
         saveErrorMessage = nil
 
         guard let (friend, amount) = validateInputs() else {
             return false
         }
+
+        let priorOutstanding = LedgerCalculator.roundDecimal(baselineBalance)
+        let isRepayment = selectedKind == .repaymentFromFriend || selectedKind == .repaymentToFriend
 
         isSaving = true
         defer { isSaving = false }
@@ -203,6 +214,14 @@ final class FriendLedgerEntryFormViewModel {
                     in: modelContext
                 )
             }
+            let resultingBalance = LedgerCalculator.roundDecimal(friend.balance)
+            let didSettle = isRepayment && priorOutstanding != .zero && resultingBalance == .zero
+            hasSaved = true
+            lastCommitOutcome = CommitOutcome(
+                didSettleBalance: didSettle,
+                friendID: friend.id,
+                friendName: friend.name
+            )
             return true
         } catch let ledgerError as FriendLedgerService.LedgerError {
             validationMessage = ledgerError.localizedDescription

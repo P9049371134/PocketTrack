@@ -2,8 +2,6 @@
 //  ContentView.swift
 //  PocketTrack
 //
-//  Created for PocketTrack.
-//
 
 import SwiftData
 import SwiftUI

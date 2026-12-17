@@ -631,16 +631,16 @@ extension PocketTrackAITests {
 
 extension PocketTrackAITests {
     @Test func chatExportPreservesLongThreadAndToolDetailsWithoutPrivateMemory() throws {
-        let question = "Why did I spend ₹1,230?\nShow \"all\" categories."
+        let question = "Why did I spend ₹1,471?\nShow \"all\" categories."
         var conversation = AIConversation(isEphemeral: true)
         conversation.memory.conciseSummary = "private memory marker"
         conversation.messages = (1...120).map { AIChatMessage(role: .user, content: "Earlier turn \($0)") }
         conversation.messages.append(AIChatMessage(role: .user, content: question))
         var record = AIToolCallRecord(id: UUID(), toolName: "query_financial_summary",
-            argumentsJSON: #"{"period":"this_month"}"#, succeeded: true, summaryText: "Expenses ₹1,230", durationMs: 24)
+            argumentsJSON: #"{"period":"this_month"}"#, succeeded: true, summaryText: "Expenses ₹1,471", durationMs: 24)
         record.correctedFrom = .init(name: "get_financial_overview", arguments: ["category": .string("Food & Dining")])
         record.cacheHit = false
-        var reply = AIChatMessage(role: .assistant, content: "Expenses ₹1,230", toolCalls: [record], usedFinancialData: true)
+        var reply = AIChatMessage(role: .assistant, content: "Expenses ₹1,471", toolCalls: [record], usedFinancialData: true)
         reply.turnMode = .analysis
         conversation.messages.append(reply)
         let saved = try JSONEncoder().encode(conversation)

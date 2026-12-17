@@ -2,29 +2,28 @@
 //  TransactionDetailView.swift
 //  PocketTrack
 //
+//  Open Emerald Intelligence transaction detail view with editorial amount hero,
+//  structured metadata rows, pinch-to-zoom receipt viewer access, and safe recovery alerts.
+//
 
 import PhotosUI
 import SwiftData
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
 
-/// Detail view for saved personal transactions displaying metadata, optional bill/receipt photo
-/// with full-screen inspection, replace/remove photo controls, and Edit/Delete actions.
 struct TransactionDetailView: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
-
-    @Bindable var transaction: Transaction
-
     private enum FailedDetailOperation {
         case removeReceipt
         case replaceReceipt(Data)
         case deleteTransaction
     }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("pockettrack_privacy_masked") private var isPrivacyMasked = false
+
+    let transaction: Transaction
 
     @State private var isPresentingEditSheet = false
     @State private var selectedPhotoItem: PhotosPickerItem?
@@ -35,79 +34,113 @@ struct TransactionDetailView: View {
     @State private var isProcessingMutation = false
     @State private var pendingFailedOperation: FailedDetailOperation?
     @State private var attachmentErrorMessage: String?
-    @ScaledMetric(relativeTo: .largeTitle) private var heroAmountSize: CGFloat = 32
+    @State private var previewReceiptImage: UIImage?
+    @State private var fullReceiptData: Data?
+    @State private var loadedReceiptFilename: String?
+    @ScaledMetric(relativeTo: .largeTitle) private var heroAmountSize: CGFloat = 38
 
     private var isExpense: Bool {
         transaction.type == .expense
     }
 
-    private var signedAmount: Decimal {
-        switch transaction.type {
-        case .income, .friendRepayment:
-            return transaction.amount
-        case .expense, .friendPayment:
-            return -transaction.amount
-        }
+    private var isLinkedToFriend: Bool {
+        transaction.ledgerEntry != nil || transaction.friend != nil
     }
 
-    private var receiptImageData: Data? {
-        guard isExpense else { return nil }
-        return AttachmentStorageService.shared.loadImageData(filename: transaction.receiptPhotoFilename)
+    private var signedAmount: Decimal {
+        isExpense ? -transaction.amount : transaction.amount
+    }
+
+    private var amountTint: Color {
+        isExpense ? AppTheme.negative : AppTheme.positive
+    }
+
+    private var hasAttachedReceipt: Bool {
+        previewReceiptImage != nil || fullReceiptData != nil
+    }
+
+    private var categoryTint: Color {
+        AppTheme.accessibleCategoryTint(hex: transaction.category?.colorHex ?? "#34D399", colorScheme: colorScheme)
+    }
+
+    private var categorySymbol: String {
+        CategoryCatalog.safeSymbolName(transaction.category?.iconName ?? "questionmark.circle")
     }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                amountHeroCard
-                detailsCard
-
-                if isExpense {
-                    receiptSectionCard
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.xl) {
+                if let attachmentError = attachmentErrorMessage {
+                    InlineNoticeView(message: attachmentError, tone: .error)
                 }
 
-                Button(role: .destructive) {
-                    showDeleteTransactionConfirmation = true
-                } label: {
-                    Label("Delete Transaction", systemImage: "trash")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                .buttonStyle(.bordered)
-                .tint(AppTheme.negative)
+                amountHeroSection
+
+                EmeraldSectionDivider()
+
+                detailsSection
+
+                EmeraldSectionDivider()
+
+                receiptSection
+
+                EmeraldSectionDivider()
+
+                deleteSection
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, AppTheme.Spacing.gutter)
+            .padding(.top, AppTheme.Spacing.md)
+            .padding(.bottom, AppTheme.Spacing.xl)
         }
-        .background(AppTheme.screenBackground)
-        .navigationTitle(transaction.type.displayName)
+        .background(EmeraldFlowBackdrop())
+        .hidesFloatingEmeraldOrb()
+        .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
+                        isPrivacyMasked.toggle()
+                    }
+                } label: {
+                    Image(systemName: isPrivacyMasked ? "eye.slash" : "eye")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel(isPrivacyMasked ? "Show financial amounts" : "Hide financial amounts")
+
                 Button("Edit") {
                     isPresentingEditSheet = true
                 }
             }
         }
         .sheet(isPresented: $isPresentingEditSheet) {
-            TransactionFormView(transaction: transaction)
+            if let ledgerEntry = transaction.ledgerEntry {
+                FriendLedgerEntryFormView(
+                    preselectedFriend: ledgerEntry.friend,
+                    defaultKind: ledgerEntry.kind,
+                    editingEntry: ledgerEntry
+                )
+            } else {
+                TransactionFormView(transaction: transaction)
+            }
         }
         .sheet(isPresented: $isShowingFullReceipt) {
-            if let data = receiptImageData {
+            if let data = fullReceiptData ?? AttachmentStorageService.shared.loadImageData(filename: transaction.receiptPhotoFilename) {
                 ReceiptViewerSheet(
                     imageData: data,
                     title: transaction.category?.name ?? "Receipt"
                 )
             }
         }
-        #if canImport(UIKit)
+        .task(id: transaction.receiptPhotoFilename) {
+            await loadCachedReceiptPreview()
+        }
         .fullScreenCover(isPresented: $isShowingCamera) {
             CameraPickerView { capturedData in
                 replaceReceipt(with: capturedData)
             }
             .ignoresSafeArea()
         }
-        #endif
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
             Task {
@@ -120,7 +153,7 @@ struct TransactionDetailView: View {
             }
         }
         .confirmationDialog(
-            "Remove bill photo?",
+            "Remove Receipt Photo?",
             isPresented: $showRemoveReceiptConfirmation,
             titleVisibility: .visible
         ) {
@@ -129,10 +162,10 @@ struct TransactionDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("The transaction amount and details will remain saved.")
+            Text("The transaction entry itself will stay intact.")
         }
         .confirmationDialog(
-            "Delete this transaction?",
+            "Delete Transaction?",
             isPresented: $showDeleteTransactionConfirmation,
             titleVisibility: .visible
         ) {
@@ -141,279 +174,358 @@ struct TransactionDetailView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This action permanently removes the transaction from local storage.")
+            if isLinkedToFriend {
+                Text("This transaction is linked to \(transaction.friend?.name ?? "a friend")'s ledger. Deleting it also removes that friend ledger entry and updates the balance.")
+            } else {
+                Text("This permanently removes the transaction record and any unreferenced receipt photo.")
+            }
         }
         .alert(
-            pendingFailedOperation == nil ? "Attachment Notice" : "Action Could Not Be Completed",
+            "Operation Failed",
             isPresented: Binding(
-                get: { attachmentErrorMessage != nil },
-                set: {
-                    if !$0 {
-                        attachmentErrorMessage = nil
-                        pendingFailedOperation = nil
-                    }
-                }
+                get: { pendingFailedOperation != nil },
+                set: { if !$0 { pendingFailedOperation = nil } }
             )
         ) {
-            if let failedOp = pendingFailedOperation {
-                Button("Retry") {
-                    attachmentErrorMessage = nil
+            Button("Retry") {
+                if let failedOp = pendingFailedOperation {
                     pendingFailedOperation = nil
                     retryFailedOperation(failedOp)
                 }
-                Button("Cancel", role: .cancel) {
-                    attachmentErrorMessage = nil
-                    pendingFailedOperation = nil
-                }
-            } else {
-                Button("OK", role: .cancel) {
-                    attachmentErrorMessage = nil
-                }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingFailedOperation = nil
             }
         } message: {
-            Text(attachmentErrorMessage ?? "")
+            Text("PocketTrack could not save your change to disk. Try again.")
         }
     }
 
-    private var amountHeroCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text(transaction.type.displayName)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(AppTheme.balanceColor(for: signedAmount))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(
-                            Capsule()
-                                .fill(AppTheme.balanceColor(for: signedAmount).opacity(0.12))
-                        )
-                    Spacer()
-                    PaymentMethodBadge(paymentMethod: transaction.paymentMethod)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
+    // MARK: - Editorial Hero
 
-                AmountText(
-                    amount: signedAmount,
-                    signed: true,
-                    font: .system(size: heroAmountSize, weight: .bold, design: .rounded)
-                )
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+    private var amountHeroSection: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            HStack(spacing: AppTheme.Spacing.md) {
+                Image(systemName: categorySymbol)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(categoryTint)
+                    .frame(width: 48, height: 48)
+                    .background(
+                        Circle()
+                            .fill(categoryTint.opacity(colorScheme == .dark ? 0.18 : 0.12))
+                    )
 
-                Text(transaction.date, format: .dateTime.weekday(.wide).day().month(.wide).year().hour().minute())
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(transaction.category?.name ?? "Uncategorized")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(AppTheme.textPrimary)
 
-    private var detailsCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 12) {
-                LabeledContent("Category") {
-                    if let category = transaction.category {
-                        Label(
-                            category.isArchived ? "\(category.name) (Archived)" : category.name,
-                            systemImage: CategoryCatalog.safeSymbolName(category.iconName)
-                        )
-                        .foregroundStyle(AppTheme.accessibleCategoryTint(hex: category.colorHex, colorScheme: colorScheme))
-                    } else {
-                        Text("Uncategorized")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .font(.subheadline)
+                    HStack(spacing: 6) {
+                        Text(transaction.type.displayName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(amountTint)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(amountTint.opacity(colorScheme == .dark ? 0.18 : 0.11)))
 
-                Divider()
-
-                LabeledContent("Payment Method", value: transaction.paymentMethod.displayName)
-                    .font(.subheadline)
-
-                if !transaction.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Note")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(transaction.note)
-                            .font(.subheadline)
-                    }
-                }
-            }
-        }
-    }
-
-    private var receiptSectionCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Bill / Receipt Photo")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if receiptImageData != nil || transaction.receiptPhotoFilename != nil {
-                        Button(role: .destructive) {
-                            showRemoveReceiptConfirmation = true
-                        } label: {
-                            Label("Remove", systemImage: "trash")
-                                .font(.caption.weight(.semibold))
+                        if let friend = transaction.friend {
+                            Text("Friend: \(friend.name)")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(AppTheme.brandEmerald)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(AppTheme.brandEmerald.opacity(colorScheme == .dark ? 0.18 : 0.10)))
                         }
                     }
                 }
+            }
 
-                #if canImport(UIKit)
+            PrivacyMaskedAmountText(
+                amount: signedAmount,
+                signed: true,
+                colorOverride: amountTint,
+                font: .system(size: heroAmountSize, weight: .bold, design: .rounded).monospacedDigit(),
+                isPrivacyMasked: isPrivacyMasked
+            )
+            .minimumScaleFactor(0.7)
+            .lineLimit(1)
+
+            if !transaction.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(transaction.note)
+                    .font(.body)
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text(transaction.date.formatted(date: .complete, time: .shortened))
+                .font(AppTheme.Typography.caption)
+                .foregroundStyle(AppTheme.textSecondary)
+        }
+        .padding(.vertical, AppTheme.Spacing.xs)
+    }
+
+    // MARK: - Details Rows
+
+    private var detailsSection: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            EditorialSectionHeader("Record Metadata")
+
+            VStack(spacing: 0) {
+                metadataRow(
+                    title: "Type",
+                    value: transaction.type.displayName
+                )
+                EmeraldSectionDivider()
+
+                metadataRow(
+                    title: "Category",
+                    value: transaction.category?.isArchived == true
+                        ? "\(transaction.category?.name ?? "Category") (Archived)"
+                        : (transaction.category?.name ?? "Uncategorized")
+                )
+                EmeraldSectionDivider()
+
+                metadataRow(
+                    title: "Payment Method",
+                    value: transaction.paymentMethod.displayName
+                )
+                EmeraldSectionDivider()
+
+                metadataRow(
+                    title: "Recorded",
+                    value: transaction.date.formatted(date: .abbreviated, time: .shortened)
+                )
+
+                if let friend = transaction.friend {
+                    EmeraldSectionDivider()
+                    metadataRow(
+                        title: "Friend Ledger",
+                        value: friend.name,
+                        valueTint: AppTheme.brandEmerald
+                    )
+                }
+            }
+        }
+    }
+
+    private func metadataRow(
+        title: String,
+        value: String,
+        valueTint: Color = AppTheme.textPrimary
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: AppTheme.Spacing.md) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.textSecondary)
+
+            Spacer(minLength: 12)
+
+            Text(value)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(valueTint)
+                .multilineTextAlignment(.trailing)
+        }
+        .padding(.vertical, AppTheme.Spacing.sm + 2)
+    }
+
+    // MARK: - Receipt Section
+
+    private var receiptSection: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            EditorialSectionHeader("Bill / Receipt Photo") {
+                if hasAttachedReceipt {
+                    Button("Remove", role: .destructive) {
+                        showRemoveReceiptConfirmation = true
+                    }
+                    .font(.caption.weight(.semibold))
+                    .frame(minHeight: 36)
+                }
+            }
+
+            if hasAttachedReceipt {
                 receiptPhotoContent
-                    .animation(AppMotion.smooth(reduceMotion), value: transaction.receiptPhotoFilename)
-                #else
+            } else {
                 receiptPlaceholder
-                #endif
+            }
 
-                HStack(spacing: 10) {
-                    PhotosPicker(
-                        selection: $selectedPhotoItem,
-                        matching: .images,
-                        photoLibrary: .shared()
-                    ) {
-                        Label(
-                            receiptImageData == nil ? "Choose Photo" : "Replace Photo",
-                            systemImage: "photo.on.rectangle"
-                        )
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+            HStack(spacing: AppTheme.Spacing.sm) {
+                PhotosPicker(
+                    selection: $selectedPhotoItem,
+                    matching: .images,
+                    photoLibrary: .shared()
+                ) {
+                    Label(
+                        hasAttachedReceipt ? "Replace Photo" : "Attach Photo",
+                        systemImage: "photo.on.rectangle"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTheme.brandEmerald)
+                .disabled(isProcessingMutation)
+
+                if CameraAccessHelper.isCameraHardwareAvailable {
+                    Button {
+                        Task {
+                            switch await CameraAccessHelper.requestCameraAccessIfNeeded() {
+                            case .success:
+                                isShowingCamera = true
+                            case .failure(let error):
+                                attachmentErrorMessage = error.localizedDescription
+                            }
+                        }
+                    } label: {
+                        Label("Camera", systemImage: "camera")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
-
-                    if CameraAccessHelper.isCameraHardwareAvailable {
-                        Button {
-                            Task {
-                                switch await CameraAccessHelper.requestCameraAccessIfNeeded() {
-                                case .success:
-                                    isShowingCamera = true
-                                case .failure(let error):
-                                    attachmentErrorMessage = error.localizedDescription
-                                }
-                            }
-                        } label: {
-                            Label("Take Photo", systemImage: "camera")
-                                .font(.subheadline.weight(.medium))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                        }
-                        .buttonStyle(.bordered)
-                    }
+                    .tint(AppTheme.brandEmerald)
+                    .disabled(isProcessingMutation)
                 }
             }
         }
     }
 
-    #if canImport(UIKit)
     @ViewBuilder
     private var receiptPhotoContent: some View {
-        if let data = receiptImageData, let uiImage = UIImage(data: data) {
+        if let image = previewReceiptImage {
             Button {
                 isShowingFullReceipt = true
             } label: {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                            .strokeBorder(AppTheme.subtleBorder, lineWidth: 0.75)
-                    )
-                    .overlay(alignment: .bottomTrailing) {
-                        Label("Open Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .padding(10)
-                    }
+                ZStack(alignment: .bottomTrailing) {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: AppTheme.Radius.card, style: .continuous)
+                                .strokeBorder(AppTheme.separator.opacity(0.65), lineWidth: 0.75)
+                        )
+
+                    Label("Pinch to Zoom", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(.black.opacity(0.62)))
+                        .padding(AppTheme.Spacing.sm)
+                }
             }
-            .buttonStyle(TactileButtonStyle(pressedScale: 0.985))
-            .transition(.opacity)
-            .accessibilityLabel("Attached bill receipt photo")
-            .accessibilityHint("Opens full-screen zoomable receipt viewer")
-        } else {
-            receiptPlaceholder
-                .transition(.opacity)
+            .buttonStyle(TactileButtonStyle(pressedScale: 0.99))
+            .accessibilityLabel("View full receipt photo")
         }
     }
-    #endif
 
     private var receiptPlaceholder: some View {
-        VStack(spacing: 8) {
-            Image(systemName: transaction.receiptPhotoFilename == nil ? "doc.text.image" : "photo.badge.exclamationmark")
-                .font(.title2)
-                .foregroundStyle(.secondary)
-            Text(
-                transaction.receiptPhotoFilename == nil
-                    ? "No Receipt Attached"
-                    : "Receipt File Unavailable"
-            )
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(.secondary)
-            Text(
-                transaction.receiptPhotoFilename == nil
-                    ? "Attach a bill photo from your gallery or camera for offline reference."
-                    : "The stored receipt image could not be found on disk. You can attach a replacement photo."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
+        let label = transaction.receiptPhotoFilename == nil
+            ? "No Receipt Attached"
+            : "Receipt File Unavailable"
+
+        return HStack(spacing: AppTheme.Spacing.sm) {
+            Image(systemName: "doc.text.image")
+                .font(.title3)
+                .foregroundStyle(AppTheme.textSecondary)
+
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(AppTheme.textSecondary)
+
+            Spacer()
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 22)
-        .padding(.horizontal, 12)
+        .padding(.vertical, AppTheme.Spacing.md)
+        .padding(.horizontal, AppTheme.Spacing.md)
         .background(
-            RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                .fill(AppTheme.controlBackground.opacity(0.6))
+            RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                .fill(AppTheme.surface.opacity(0.65))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                .strokeBorder(AppTheme.separator.opacity(0.55), lineWidth: 0.6)
         )
     }
 
+    // MARK: - Delete Action
+
+    private var deleteSection: some View {
+        VStack(alignment: .leading, spacing: AppTheme.Spacing.xs) {
+            Button(role: .destructive) {
+                showDeleteTransactionConfirmation = true
+            } label: {
+                HStack {
+                    Spacer()
+                    Label("Delete Transaction", systemImage: "trash")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                }
+                .frame(minHeight: 48)
+                .background(
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                        .fill(AppTheme.negative.opacity(colorScheme == .dark ? 0.14 : 0.08))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                        .strokeBorder(AppTheme.negative.opacity(0.35), lineWidth: 0.75)
+                )
+            }
+            .buttonStyle(TactileButtonStyle(pressedScale: 0.985))
+            .disabled(isProcessingMutation)
+
+            if isLinkedToFriend {
+                Text("Linked to \(transaction.friend?.name ?? "a friend")'s ledger — deleting also removes the matching friend ledger entry.")
+                    .font(AppTheme.Typography.caption)
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+        }
+    }
+
+    // MARK: - Safe Mutations
+
     private func replaceReceipt(with rawData: Data) {
-        guard isExpense, !isProcessingMutation else { return }
+        guard !isProcessingMutation else { return }
         isProcessingMutation = true
+        attachmentErrorMessage = nil
         defer { isProcessingMutation = false }
 
         do {
             try PersistenceRecovery.replaceReceipt(
                 on: transaction,
                 with: rawData,
-                in: modelContext,
-                attachmentStorage: .shared,
-                onPostCommit: { WidgetSnapshotService.scheduleRefresh(in: $0) }
+                in: modelContext
             )
-        } catch let storageError as AttachmentStorageService.StorageError {
             pendingFailedOperation = nil
+            fullReceiptData = rawData
+            previewReceiptImage = UIImage(data: rawData)
+            loadedReceiptFilename = transaction.receiptPhotoFilename
+        } catch let storageError as AttachmentStorageService.StorageError {
             attachmentErrorMessage = storageError.localizedDescription
         } catch {
+            attachmentErrorMessage = "The receipt photo could not be saved."
             pendingFailedOperation = .replaceReceipt(rawData)
-            attachmentErrorMessage = "The receipt could not be replaced."
         }
     }
 
     private func removeReceipt() {
         guard !isProcessingMutation else { return }
         isProcessingMutation = true
+        attachmentErrorMessage = nil
         defer { isProcessingMutation = false }
 
         do {
             try PersistenceRecovery.removeReceipt(
                 from: transaction,
-                in: modelContext,
-                attachmentStorage: .shared,
-                onPostCommit: { WidgetSnapshotService.scheduleRefresh(in: $0) }
+                in: modelContext
             )
+            pendingFailedOperation = nil
+            fullReceiptData = nil
+            previewReceiptImage = nil
+            loadedReceiptFilename = nil
         } catch {
+            attachmentErrorMessage = "The receipt photo could not be removed."
             pendingFailedOperation = .removeReceipt
-            attachmentErrorMessage = "The receipt could not be removed. Your original receipt is still available."
         }
     }
 
@@ -422,16 +534,21 @@ struct TransactionDetailView: View {
         isProcessingMutation = true
         defer { isProcessingMutation = false }
 
-        let receiptFile = transaction.receiptPhotoFilename
         do {
-            try PersistenceRecovery.deleteTransaction(transaction, in: modelContext)
-            AttachmentStorageService.shared.deleteFileIfUnreferenced(receiptFile, in: modelContext)
-            WidgetSnapshotService.scheduleRefresh(in: modelContext)
-            BudgetService.scheduleAlertEvaluationIfNeeded(in: modelContext)
+            if let linkedLedgerEntry = transaction.ledgerEntry {
+                try FriendLedgerService.deleteEntry(
+                    linkedLedgerEntry,
+                    in: modelContext
+                )
+            } else {
+                let receiptFile = transaction.receiptPhotoFilename
+                try PersistenceRecovery.deleteTransaction(transaction, in: modelContext)
+                AttachmentStorageService.shared.deleteFileIfUnreferenced(receiptFile, in: modelContext)
+            }
+            pendingFailedOperation = nil
             dismiss()
         } catch {
             pendingFailedOperation = .deleteTransaction
-            attachmentErrorMessage = "The transaction could not be deleted."
         }
     }
 
@@ -445,13 +562,34 @@ struct TransactionDetailView: View {
             deleteTransaction()
         }
     }
-}
 
-#Preview {
-    NavigationStack {
-        TransactionDetailView(
-            transaction: Transaction(amount: Decimal(450), type: .expense, paymentMethod: .upi, note: "Coffee")
+    private func loadCachedReceiptPreview() async {
+        let filename = transaction.receiptPhotoFilename
+        guard let filename else {
+            previewReceiptImage = nil
+            fullReceiptData = nil
+            loadedReceiptFilename = nil
+            return
+        }
+        if loadedReceiptFilename == filename, previewReceiptImage != nil {
+            return
+        }
+        if let cached = AttachmentStorageService.shared.cachedThumbnailImage(
+            for: filename,
+            maxPixelDimension: 1200
+        ) {
+            previewReceiptImage = cached
+        }
+        let thumb = await AttachmentStorageService.shared.loadThumbnailImage(
+            for: filename,
+            maxPixelDimension: 1200
         )
+        let data = await Task.detached(priority: .utility) {
+            AttachmentStorageService.shared.loadImageData(filename: filename)
+        }.value
+        guard !Task.isCancelled, transaction.receiptPhotoFilename == filename else { return }
+        loadedReceiptFilename = filename
+        previewReceiptImage = thumb ?? data.flatMap { UIImage(data: $0) }
+        fullReceiptData = data
     }
-    .modelContainer(for: [Transaction.self, Category.self, Friend.self, FriendLedgerEntry.self, Budget.self], inMemory: true)
 }

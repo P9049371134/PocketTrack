@@ -4,8 +4,8 @@
 //
 //  Focused deterministic automated regression tests for Phase 7.3:
 //  1. Current device date & timezone supplied to general and financial prompts
-//  2. Specific historical date resolution ("June 14, 2025", "14 June 2025", "2025-06-14")
-//  3. Yesterday & explicit-date equivalence under fixed clock 2025-06-15
+//  2. Specific historical date resolution ("December 13, 2026", "13 December 2026", "2026-12-13")
+//  3. Yesterday & explicit-date equivalence under fixed clock 2026-12-14
 //  4. Timezone-aware day boundary & ambiguous numeric slash date handling
 //  5. Broad financial overview routing ("Extract all information", paraphrases)
 //  6. Category inventory directly from stored Category table (active, archived, used, unused)
@@ -37,7 +37,7 @@ struct PocketTrackPhase7_3Tests {
     }
 
     private func makeFixedDec14(_ cal: Calendar) -> Date {
-        cal.date(from: DateComponents(year: 2025, month: 6, day: 15, hour: 10, minute: 30)) ?? .now
+        cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 10, minute: 30)) ?? .now
     }
 
     @Test("General and financial prompts inject dynamic device date and timezone")
@@ -56,12 +56,12 @@ struct PocketTrackPhase7_3Tests {
             calendar: cal
         )
         let systemGeneral = general.messages.first?.content ?? ""
-        #expect(systemGeneral.contains("2025-06-15"))
+        #expect(systemGeneral.contains("2026-12-14"))
         #expect(systemGeneral.contains("Asia/Kolkata"))
         #expect(systemGeneral.contains("INR"))
     }
 
-    @Test("June 14, 2025, 14 June 2025, and yesterday resolve identically under fixed clock 2025-06-15")
+    @Test("December 13, 2026, 13 December 2026, and yesterday resolve identically under fixed clock 2026-12-14")
     func yesterdayAndExplicitDatesResolveIdentically() throws {
         let cal = makeISTCalendar()
         let fixedNow = makeFixedDec14(cal)
@@ -70,14 +70,14 @@ struct PocketTrackPhase7_3Tests {
         let cats = try container.mainContext.fetch(FetchDescriptor<PocketTrack.Category>())
         let food = cats.first { $0.name.localizedCaseInsensitiveContains("Food") } ?? cats[0]
 
-        let dec13Date = cal.date(from: DateComponents(year: 2025, month: 6, day: 14, hour: 21, minute: 15)) ?? .now
-        let dec14Date = cal.date(from: DateComponents(year: 2025, month: 6, day: 15, hour: 9, minute: 0)) ?? .now
+        let dec13Date = cal.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 21, minute: 15)) ?? .now
+        let dec14Date = cal.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 9, minute: 0)) ?? .now
         container.mainContext.insert(Transaction(amount: 320, type: .expense, paymentMethod: .upi, category: food, note: "Dinner", date: dec13Date))
         container.mainContext.insert(Transaction(amount: 180, type: .expense, paymentMethod: .cash, category: food, note: "Coffee", date: dec14Date))
         try container.mainContext.save()
 
-        guard case .resolved(let r1, _) = FinancialQueryService.resolveNaturalDateExpression(in: "How many rupees I spend on June 14, 2025?", referenceDate: fixedNow, calendar: cal),
-              case .resolved(let r2, _) = FinancialQueryService.resolveNaturalDateExpression(in: "Tell me expenditure on 14 June 2025", referenceDate: fixedNow, calendar: cal),
+        guard case .resolved(let r1, _) = FinancialQueryService.resolveNaturalDateExpression(in: "How many rupees I spend on December 13, 2026?", referenceDate: fixedNow, calendar: cal),
+              case .resolved(let r2, _) = FinancialQueryService.resolveNaturalDateExpression(in: "Tell me expenditure on 13 December 2026", referenceDate: fixedNow, calendar: cal),
               case .resolved(let r3, _) = FinancialQueryService.resolveNaturalDateExpression(in: "How much did I spend yesterday?", referenceDate: fixedNow, calendar: cal) else {
             Issue.record("Expected all three date expressions to resolve cleanly")
             return
@@ -87,7 +87,7 @@ struct PocketTrackPhase7_3Tests {
         #expect(r1.endExclusive == r2.endExclusive && r2.endExclusive == r3.endExclusive)
 
         let isoDay = FinancialQueryService.isoDayString(r1.start, calendar: cal)
-        #expect(isoDay == "2025-06-14")
+        #expect(isoDay == "2026-12-13")
 
         let query = try FinancialQueryService.queryFinancialSummary(
             in: container.mainContext,
@@ -105,18 +105,18 @@ struct PocketTrackPhase7_3Tests {
     func ambiguousNumericDateReturnsAmbiguous() {
         let cal = makeISTCalendar()
         let fixedNow = makeFixedDec14(cal)
-        let ambiguous = FinancialQueryService.resolveNaturalDateExpression(in: "Spending on 05/06/2025", referenceDate: fixedNow, calendar: cal)
+        let ambiguous = FinancialQueryService.resolveNaturalDateExpression(in: "Spending on 05/06/2026", referenceDate: fixedNow, calendar: cal)
         guard case .ambiguous = ambiguous else {
-            Issue.record("Expected ambiguous result for 05/06/2025, got \(ambiguous)")
+            Issue.record("Expected ambiguous result for 05/06/2026, got \(ambiguous)")
             return
         }
 
-        let clear = FinancialQueryService.resolveNaturalDateExpression(in: "Spending on 14/06/2025", referenceDate: fixedNow, calendar: cal)
+        let clear = FinancialQueryService.resolveNaturalDateExpression(in: "Spending on 13/12/2026", referenceDate: fixedNow, calendar: cal)
         guard case .resolved(let range, _) = clear else {
-            Issue.record("Expected clear resolution for 14/06/2025")
+            Issue.record("Expected clear resolution for 13/12/2026")
             return
         }
-        #expect(FinancialQueryService.isoDayString(range.start, calendar: cal) == "2025-06-14")
+        #expect(FinancialQueryService.isoDayString(range.start, calendar: cal) == "2026-12-13")
     }
 
     @Test("Broad financial requests and historical date paraphrases route to financialPipeline")
@@ -130,7 +130,7 @@ struct PocketTrackPhase7_3Tests {
             "Extract all information.",
             "Show all my financial data",
             "Tell me everything about my finances",
-            "How many rupees I spend on June 14, 2025?",
+            "How many rupees I spend on December 13, 2026?",
             "How many categories do I have?",
             "Tell me yesterday's total expenditure"
         ]
@@ -222,7 +222,7 @@ struct PocketTrackPhase7_3Tests {
         let chatConv = AIConversation(mode: .chat)
         let enabledPrivacy = AIPrivacySettings(allowFinancialDataAccess: true, allowDraftPreparation: false)
         let chatBlocked = await AIRequestRouter.route(
-            userText: "How many rupees I spend on June 14, 2025?",
+            userText: "How many rupees I spend on December 13, 2026?",
             conversation: chatConv,
             privacy: enabledPrivacy,
             referenceDate: fixedNow,

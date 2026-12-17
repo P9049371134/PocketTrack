@@ -1,0 +1,48 @@
+name: Installation or Build Issue
+description: Report Xcode compilation, Swift package resolution, Simulator, or signing configuration issues.
+title: "[Build]: "
+labels: ["build", "setup"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy Warning:** Scrub any local machine usernames, personal bundle IDs, team IDs, provisioning profile names, or credentials from pasted compiler logs.
+  - type: input
+    id: xcode_ios
+    attributes:
+      label: Xcode Version, macOS Version & Target iOS SDK
+      placeholder: "e.g., Xcode 27.2, macOS, iOS 27.2 Simulator"
+    validations:
+      required: true
+  - type: input
+    id: scheme_version
+    attributes:
+      label: Scheme, Destination & App Version
+      placeholder: "e.g., PocketTrack, iPhone 17 Simulator, v3.0 (3)"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Outcome
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Compiler / Sign Error (Sanitized)
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy Confirmation
+      options:
+        - label: I confirm pasted build logs omit personal paths, Apple Team IDs, certificates, credentials, and private data.
+          required: true

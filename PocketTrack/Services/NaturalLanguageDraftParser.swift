@@ -124,9 +124,15 @@ nonisolated enum NaturalLanguageDraftParser {
         consumedRanges.append(contentsOf: dateOutput.consumedRanges)
         warnings.append(contentsOf: dateOutput.warnings)
 
-        // 2. Payment Method Detection
-        let paymentOutput = extractPaymentMethod(in: sanitized, lowercased: lowercased)
-        consumedRanges.append(contentsOf: paymentOutput.consumedRanges)
+        // 1b. Non-destructive Spoken Number & Multilingual Semantic Normalization
+        let noiseProtected = dateOutput.consumedRanges + protectedNoiseRanges(in: sanitized)
+        let numberNormalization = SpokenNumberNormalizer.normalize(sanitized, excludedRanges: noiseProtected)
+        let semanticLower = numberNormalization.semanticText.lowercased()
+
+        // 2. Payment Method Detection (scans semanticText so Devanagari/Indic payment words match too)
+        let paymentOutput = extractPaymentMethod(in: numberNormalization.semanticText, lowercased: semanticLower)
+        let paymentOriginalRanges = extractPaymentMethod(in: sanitized, lowercased: lowercased).consumedRanges
+        consumedRanges.append(contentsOf: paymentOriginalRanges)
         if let paymentWarning = paymentOutput.warning {
             warnings.append(paymentWarning)
         }
@@ -141,8 +147,8 @@ nonisolated enum NaturalLanguageDraftParser {
 
         // 4. Operation / Transaction Type Detection
         let operationOutput = detectOperation(
-            in: sanitized,
-            lowercased: lowercased,
+            in: numberNormalization.semanticText,
+            lowercased: semanticLower,
             friendOutput: friendOutput
         )
         warnings.append(contentsOf: operationOutput.warnings)
@@ -168,11 +174,12 @@ nonisolated enum NaturalLanguageDraftParser {
             }
         }
 
-        // 5. Monetary Amount Extraction & Multiple-Transaction / Foreign Currency Safeguards
+        // 5. Monetary Amount Extraction (combining spoken-word normalization + numeric safeguards)
         let amountOutput = extractAmounts(
             in: sanitized,
-            lowercased: lowercased,
-            excludedRanges: consumedRanges
+            lowercased: semanticLower,
+            excludedRanges: consumedRanges,
+            normalization: numberNormalization
         )
         consumedRanges.append(contentsOf: amountOutput.consumedRanges)
         warnings.append(contentsOf: amountOutput.warnings)
@@ -190,10 +197,12 @@ nonisolated enum NaturalLanguageDraftParser {
         let categoryStatus: SmartFieldStatus
         if let op = operationOutput.operation.value,
            let personalType = op.personalTransactionType {
+            let corpusForCategory = [sanitized, numberNormalization.semanticText].joined(separator: " ")
+            let semanticNote = SpokenNumberNormalizer.buildSemanticText(from: noteOutput.value ?? "")
             categorySuggestions = ReceiptCategorySuggestionService.suggestCategories(
                 for: personalType,
-                purposeOrMerchant: noteOutput.value,
-                corpusText: sanitized,
+                purposeOrMerchant: semanticNote.isEmpty ? noteOutput.value : semanticNote,
+                corpusText: corpusForCategory,
                 categories: categories,
                 historicalHints: historicalHints
             )
@@ -237,6 +246,8 @@ nonisolated enum NaturalLanguageDraftParser {
 
         return SmartParseResult(
             originalInput: sanitized,
+            normalizedInput: numberNormalization.normalizedText,
+            numberSpans: numberNormalization.spans,
             operation: operationOutput.operation,
             ambiguousOperationOptions: operationOutput.ambiguousOptions,
             amount: amountOutput.amount,
@@ -476,13 +487,18 @@ nonisolated enum NaturalLanguageDraftParser {
                 consumedRanges.append(r)
                 baseDate = calendar.date(byAdding: .day, value: -1, to: referenceDate)
                 dateStatus = .detected; dateSource = "yesterday"; dateReason = nil
-            } else if let r = firstWordRange(of: "today", in: lowercased) ?? firstWordRange(of: "aaj", in: lowercased) ?? firstWordRange(of: "tonight", in: lowercased) {
+            } else if let r = firstWordRange(of: "today", in: lowercased)
+                ?? firstWordRange(of: "aaj", in: lowercased)
+                ?? firstWordRange(of: "tonight", in: lowercased)
+                ?? firstWordRange(of: "आज", in: lowercased) {
                 consumedRanges.append(r)
                 baseDate = referenceDate
                 dateStatus = .detected
                 dateSource = (lowercased as NSString).substring(with: r)
                 dateReason = nil
-            } else if let r = firstWordRange(of: "tomorrow", in: lowercased) ?? firstWordRange(of: "udya", in: lowercased) {
+            } else if let r = firstWordRange(of: "tomorrow", in: lowercased)
+                ?? firstWordRange(of: "udya", in: lowercased)
+                ?? firstWordRange(of: "उद्या", in: lowercased) {
                 consumedRanges.append(r)
                 baseDate = calendar.date(byAdding: .day, value: 1, to: referenceDate)
                 dateStatus = .detected
@@ -498,7 +514,7 @@ nonisolated enum NaturalLanguageDraftParser {
                 consumedRanges.append(lastWeekday.range)
                 baseDate = lastWeekday.date
                 dateStatus = .detected; dateSource = lastWeekday.rawText; dateReason = nil
-            } else if let r = firstWordRange(of: "parso", in: lowercased) {
+            } else if let r = firstWordRange(of: "parso", in: lowercased) ?? firstWordRange(of: "परसों", in: lowercased) {
                 consumedRanges.append(r)
                 let hasFutureCue = containsAnyHint(TransactionLanguageLexicon.futureTenseHints, in: lowercased)
                 if hasFutureCue {
@@ -529,11 +545,14 @@ nonisolated enum NaturalLanguageDraftParser {
                         ]
                     }
                 }
-            } else if let r = firstWordRange(of: "kal", in: lowercased) {
+            } else if let r = firstWordRange(of: "kal", in: lowercased)
+                ?? firstWordRange(of: "कल", in: lowercased)
+                ?? firstWordRange(of: "काल", in: lowercased) {
                 consumedRanges.append(r)
-                let tokens = Set(tokenizeWords(lowercased))
+                let semanticLower = SpokenNumberNormalizer.buildSemanticText(from: lowercased)
+                let tokens = Set(tokenizeWords(semanticLower))
                 let hasPast = !tokens.isDisjoint(with: TransactionLanguageLexicon.pastTenseHints)
-                let hasFuture = containsAnyHint(TransactionLanguageLexicon.futureTenseHints, in: lowercased)
+                let hasFuture = containsAnyHint(TransactionLanguageLexicon.futureTenseHints, in: semanticLower)
 
                 let yesterdayDate = calendar.date(byAdding: .day, value: -1, to: referenceDate)
                 let tomorrowDate = calendar.date(byAdding: .day, value: 1, to: referenceDate)
@@ -1046,6 +1065,27 @@ nonisolated enum NaturalLanguageDraftParser {
 
     // MARK: - Amount Extraction
 
+    static func protectedNoiseRanges(in original: String) -> [NSRange] {
+        var ranges: [NSRange] = []
+        let noiseNumberPatterns = [
+            #"(?:\+91[\-\s]?)?\b\d{10,13}\b"#,
+            #"(?i)\b(?:inv|invoice|ref|reference|txn|tx|id|order|bill\s*no\.?)[\s#:.\-]*\d+\b"#,
+            #"(?i)\b(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.)\b"#,
+            #"\b([01]?\d|2[0-3]):([0-5]\d)\b"#,
+            #"\b(20\d{2})[-/](\d{1,2})[-/](\d{1,2})\b"#,
+            #"\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})\b"#,
+            #"(?i)\b(?:last\s+(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)|(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\s+days?\s+ago)\b"#
+        ]
+        for pattern in noiseNumberPatterns {
+            if let regex = compiledRegex(pattern) {
+                for match in regex.matches(in: original, range: fullRange(of: original)) {
+                    ranges.append(match.range)
+                }
+            }
+        }
+        return ranges
+    }
+
     private struct AmountExtractionOutput {
         let amount: SmartField<Decimal>
         let candidates: [SmartAmountCandidate]
@@ -1057,13 +1097,14 @@ nonisolated enum NaturalLanguageDraftParser {
     private static func extractAmounts(
         in original: String,
         lowercased: String,
-        excludedRanges: [NSRange]
+        excludedRanges: [NSRange],
+        normalization: SpokenNumberNormalizationResult
     ) -> AmountExtractionOutput {
         var warnings: [String] = []
         var consumedRanges: [NSRange] = []
 
         // Check unsupported foreign currencies
-        let hasINRMarker = containsAnyHint(["₹", "rs", "inr", "rupee", "rupees", "rupaye", "rupaya"], in: lowercased)
+        let hasINRMarker = containsAnyHint(["₹", "rs", "inr", "rupee", "rupees", "rupaye", "rupay", "rupaya", "bucks", "paise"], in: lowercased)
             || original.contains("₹")
         for marker in TransactionLanguageLexicon.unsupportedCurrencyMarkers {
             if let regex = compiledRegex(marker.pattern),
@@ -1089,107 +1130,76 @@ nonisolated enum NaturalLanguageDraftParser {
             warnings.append("Negative amount \"\(raw)\" is invalid. Enter an amount greater than ₹0.")
         }
 
-        // Mask phone numbers (10+ contiguous digits) & invoice/ref IDs from amount detection
-        var workingExcluded = excludedRanges
-        let noiseNumberPatterns = [
-            #"(?:\+91[\-\s]?)?\b\d{10,13}\b"#,
-            #"(?i)\b(?:inv|invoice|ref|txn|tx|id|order|bill\s*no\.?)[\s#:.\-]*\d+\b"#
-        ]
-        for pattern in noiseNumberPatterns {
-            if let regex = compiledRegex(pattern) {
-                for match in regex.matches(in: original, range: fullRange(of: original)) {
-                    workingExcluded.append(match.range)
+        // Collect warnings from spoken-number validation failures (e.g. "zero rupees", "minus hundred", "> max", ">2 decimals")
+        for span in normalization.spans where !overlaps(span.originalRange, with: excludedRanges) {
+            if let err = span.validationError {
+                if err == .mustBePositive && span.originalText.contains("-") {
+                    // Already added specific negative warning if numeric, or add cleanly for spoken minus/zero
+                    if !warnings.contains(where: { $0.contains("Negative") }) {
+                        warnings.append("Invalid amount \"\(span.originalText)\". \(err.errorDescription ?? "")")
+                    }
+                } else {
+                    warnings.append("Amount \"\(span.originalText)\" was rejected: \(err.errorDescription ?? "invalid value").")
                 }
+            } else if span.isUnsupportedForeignCurrency && !hasINRMarker {
+                return AmountExtractionOutput(
+                    amount: SmartField(value: nil, status: .unsupported, reason: "Unsupported currency"),
+                    candidates: [],
+                    warnings: ["PocketTrack tracks INR (₹) only. Foreign currency amounts cannot be recorded automatically."],
+                    hasMultipleTransactions: false,
+                    consumedRanges: []
+                )
             }
         }
 
-        // Extract candidates (multiplier-scaled first, then plain currency/numbers)
         struct ScoredCandidate {
             let range: NSRange
+            let span: NormalizedNumberSpan
             let candidate: SmartAmountCandidate
         }
 
+        var workingExcluded = excludedRanges + protectedNoiseRanges(in: original)
         var found: [ScoredCandidate] = []
-        let nsOriginal = original as NSString
 
-        // Pattern A: Scaled abbreviations ("1.5k", "2k", "1 lakh", "1.5 lakhs", "1 lac", "2 crore")
-        let scaledPattern = #"(?i)(?:₹|rs\.?|inr)?\s*(\d{1,3}(?:,\d{2,3})+|\d+(?:\.\d+)?)\s*(k|thousand|thousands|lakh|lakhs|lac|lacs|crore|crores|cr)\b"#
-        if let regex = compiledRegex(scaledPattern) {
-            for match in regex.matches(in: original, range: fullRange(of: original)) {
-                guard !overlaps(match.range, with: workingExcluded) else { continue }
-                let numString = nsOriginal.substring(with: match.range(at: 1)).replacingOccurrences(of: ",", with: "")
-                let unitString = nsOriginal.substring(with: match.range(at: 2)).lowercased()
-                let rawMatched = nsOriginal.substring(with: match.range).trimmingCharacters(in: .whitespacesAndNewlines)
+        for span in normalization.spans {
+            guard span.validationError == nil,
+                  !span.isUnsupportedForeignCurrency,
+                  let validAmount = span.amount,
+                  !overlaps(span.originalRange, with: workingExcluded) else {
+                continue
+            }
+            let cand = SmartAmountCandidate(
+                amount: validAmount,
+                rawText: span.originalText,
+                score: span.score,
+                isAmbiguous: span.isAmbiguous,
+                uncertaintyReason: span.uncertaintyReason
+            )
+            found.append(ScoredCandidate(range: span.originalRange, span: span, candidate: cand))
+            workingExcluded.append(span.originalRange)
+        }
 
-                if let base = Decimal(string: numString, locale: posixLocale), !base.isNaN {
-                    let multiplier: Decimal
-                    switch unitString {
-                    case "k", "thousand", "thousands": multiplier = Decimal(1_000)
-                    case "lakh", "lakhs", "lac", "lacs": multiplier = Decimal(100_000)
-                    case "crore", "crores", "cr": multiplier = Decimal(10_000_000)
-                    default: multiplier = 1
-                    }
-                    let scaled = base * multiplier
-                    if let validated = validateDecimalAmount(scaled, rawText: rawMatched, warnings: &warnings) {
-                        found.append(ScoredCandidate(
-                            range: match.range,
-                            candidate: SmartAmountCandidate(amount: validated, rawText: rawMatched, score: 65)
-                        ))
-                        workingExcluded.append(match.range)
-                    }
-                }
+        // Expand alternative interpretations when an ambiguous colloquial expression (like "two fifty") matched alone.
+        var expandedCandidates = found.map(\.candidate).sorted { $0.score > $1.score }
+        if found.count == 1, let only = found.first, only.span.isAmbiguous {
+            for alt in only.span.alternativeAmounts where !expandedCandidates.contains(where: { $0.amount == alt }) {
+                expandedCandidates.append(
+                    SmartAmountCandidate(
+                        amount: alt,
+                        rawText: "\(only.span.originalText) (alternative)",
+                        score: max(1, only.candidate.score - 15),
+                        isAmbiguous: true,
+                        uncertaintyReason: only.span.uncertaintyReason
+                    )
+                )
             }
         }
 
-        // Pattern B: Plain INR numbers ("₹1,25,000.50", "Rs. 250", "250", "500 rupees", "500 rupaye")
-        // Reject scientific notation fragments like "1e5" by checking boundary letters cleanly.
-        let plainPattern = #"(?:(₹|rs\.?|inr)\s*)?(\d{1,3}(?:,\d{2,3})+(?:\.\d{1,4})?|\d+(?:\.\d{1,4})?)(?:\s*(rupees|rupaye|rupaya|rs\.?|inr))?"#
-        if let regex = compiledRegex(plainPattern, options: [.caseInsensitive]) {
-            for match in regex.matches(in: original, range: fullRange(of: original)) {
-                let numRange = match.range(at: 2)
-                guard numRange.location != NSNotFound,
-                      !overlaps(match.range, with: workingExcluded),
-                      !overlaps(numRange, with: workingExcluded) else { continue }
-
-                // Reject scientific notation / alphanumeric IDs glued to digits (e.g., "1e5", "A120")
-                if hasGluedLetters(around: numRange, in: nsOriginal, matchRange: match.range) {
-                    continue
-                }
-
-                let rawNum = nsOriginal.substring(with: numRange).replacingOccurrences(of: ",", with: "")
-                let rawMatched = nsOriginal.substring(with: match.range).trimmingCharacters(in: .whitespacesAndNewlines)
-                let hasPrefixCurrency = match.range(at: 1).location != NSNotFound
-                let hasSuffixCurrency = match.range(at: 3).location != NSNotFound
-
-                // Skip standalone quantity numbers immediately followed by countable nouns unless currency marker is present
-                if !hasPrefixCurrency && !hasSuffixCurrency && isFollowedByQuantityNoun(after: match.range, in: original) {
-                    continue
-                }
-
-                // Skip numbers immediately preceded by decimal dot (invalid partial parse)
-                if numRange.location > 0 {
-                    let prevScalar = nsOriginal.substring(with: NSRange(location: numRange.location - 1, length: 1))
-                    if prevScalar == "." || prevScalar == "-" { continue }
-                }
-
-                if let value = Decimal(string: rawNum, locale: posixLocale), !value.isNaN {
-                    if let validated = validateDecimalAmount(value, rawText: rawMatched, warnings: &warnings) {
-                        var score = 45
-                        if hasPrefixCurrency || hasSuffixCurrency { score += 25 }
-                        if hasAmountPrepositionBefore(range: match.range, in: lowercased) { score += 15 }
-                        found.append(ScoredCandidate(
-                            range: match.range,
-                            candidate: SmartAmountCandidate(amount: validated, rawText: rawMatched, score: score)
-                        ))
-                    }
-                }
-            }
-        }
-
-        // Evaluate multiple clauses / multiple amounts
-        let candidates = found.map(\.candidate).sorted { $0.score > $1.score }
-        let distinctAmounts = Array(Set(candidates.map(\.amount)))
-        let multiClauseCount = countMultiTransactionClauses(in: lowercased, candidatesCount: found.count)
+        let distinctAmounts = Array(Set(found.map(\.candidate.amount)))
+        let multiClauseCount = countMultiTransactionClauses(
+            in: normalization.normalizedText.lowercased(),
+            spans: found.map(\.span)
+        )
 
         if found.isEmpty {
             return AmountExtractionOutput(
@@ -1204,12 +1214,12 @@ nonisolated enum NaturalLanguageDraftParser {
         if multiClauseCount >= 2 || (distinctAmounts.count >= 2 && found.count >= 2) {
             consumedRanges.append(contentsOf: found.map(\.range))
             let message = multiClauseCount >= 2
-                ? "Multiple transactions or amounts detected. Smart Add saves one transaction at a time—select which amount to keep."
+                ? "Multiple transactions or amounts detected. Smart Add saves one transaction at a time—select which amount to keep or use Voice Capture Batch Review."
                 : "Multiple amounts detected in your text. Select the intended amount before confirming."
             warnings.append(message)
             return AmountExtractionOutput(
                 amount: SmartField(value: nil, status: .ambiguous, reason: "Choose the intended amount"),
-                candidates: candidates,
+                candidates: expandedCandidates,
                 warnings: warnings,
                 hasMultipleTransactions: multiClauseCount >= 2,
                 consumedRanges: consumedRanges
@@ -1218,93 +1228,35 @@ nonisolated enum NaturalLanguageDraftParser {
 
         let best = found[0]
         consumedRanges.append(best.range)
+        if let uncertainty = best.span.uncertaintyReason {
+            warnings.append(uncertainty)
+        }
         return AmountExtractionOutput(
             amount: SmartField(
                 value: best.candidate.amount,
-                status: .detected,
-                sourceText: best.candidate.rawText
+                status: best.span.isAmbiguous ? .ambiguous : .detected,
+                sourceText: best.candidate.rawText,
+                reason: best.span.uncertaintyReason
             ),
-            candidates: candidates,
+            candidates: expandedCandidates,
             warnings: warnings,
             hasMultipleTransactions: false,
             consumedRanges: consumedRanges
         )
     }
 
-    private static func validateDecimalAmount(
-        _ value: Decimal,
-        rawText: String,
-        warnings: inout [String]
-    ) -> Decimal? {
-        guard value > .zero else {
-            warnings.append("Zero or non-positive amount \"\(rawText)\" was ignored. Amount must be greater than ₹0.")
-            return nil
-        }
-        guard value <= maxAllowedAmount else {
-            warnings.append("Amount \"\(rawText)\" exceeds PocketTrack's supported maximum.")
-            return nil
-        }
-        let plain = DecimalAmountParser.editableString(from: value)
-        if case .success(let checked) = DecimalAmountParser.parse(plain) {
-            return checked
-        } else {
-            warnings.append("Amount \"\(rawText)\" could not be normalized to valid 2-decimal INR.")
-            return nil
-        }
-    }
-
-    private static func hasGluedLetters(around numRange: NSRange, in nsString: NSString, matchRange: NSRange) -> Bool {
-        if numRange.location > 0 {
-            let beforeChar = nsString.substring(with: NSRange(location: numRange.location - 1, length: 1))
-            if let scalar = beforeChar.unicodeScalars.first, CharacterSet.letters.contains(scalar) {
-                // Allow prefix symbols like ₹, but reject glued letters like "v2" or "id50"
-                let prefixText = nsString.substring(with: NSRange(location: matchRange.location, length: numRange.location - matchRange.location)).trimmingCharacters(in: .whitespaces)
-                if prefixText.isEmpty { return true }
-            }
-        }
-        let endIdx = numRange.location + numRange.length
-        if endIdx < nsString.length {
-            let afterChar = nsString.substring(with: NSRange(location: endIdx, length: 1))
-            if let scalar = afterChar.unicodeScalars.first, CharacterSet.letters.contains(scalar) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private static func isFollowedByQuantityNoun(after range: NSRange, in original: String) -> Bool {
-        let start = range.location + range.length
-        let ns = original as NSString
-        guard start < ns.length else { return false }
-        let tail = ns.substring(from: start)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        guard let firstWord = tail.split(whereSeparator: { !$0.isLetter }).first.map(String.init) else {
-            return false
-        }
-        return TransactionLanguageLexicon.countableItemNouns.contains(firstWord)
-    }
-
-    private static func hasAmountPrepositionBefore(range: NSRange, in lowercased: String) -> Bool {
-        let ns = lowercased as NSString
-        let prefixStart = max(0, range.location - 16)
-        let prefix = ns.substring(with: NSRange(location: prefixStart, length: range.location - prefixStart))
-        return ["for ", "spent ", "paid ", "of ", "received ", "borrowed ", "lent ", "pe ", "ke liye ", "sathi "]
-            .contains(where: { prefix.hasSuffix($0) || prefix.contains($0) })
-    }
-
-    private static func countMultiTransactionClauses(in lowercased: String, candidatesCount: Int) -> Int {
-        guard candidatesCount >= 2 else { return 1 }
-        let separators = [" and ", " aur ", " ani ", ";", "\n"]
-        var clauses: [String] = [lowercased]
+    private static func countMultiTransactionClauses(in normalizedLower: String, spans: [NormalizedNumberSpan]) -> Int {
+        guard spans.count >= 2 else { return spans.count }
+        let separators = [" and ", " aur ", " ani ", ";", "\n", ","]
+        var clauses: [String] = [normalizedLower]
         for sep in separators {
             clauses = clauses.flatMap { $0.components(separatedBy: sep) }
         }
         let clausesWithNumbers = clauses.filter { clause in
             clause.range(of: #"\d"#, options: .regularExpression) != nil
-                && clause.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
+                && clause.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
         }
-        return clausesWithNumbers.count
+        return max(clausesWithNumbers.count, spans.count >= 2 ? spans.count : 1)
     }
 
     // MARK: - Purpose / Note Extraction
@@ -1405,9 +1357,14 @@ nonisolated enum NaturalLanguageDraftParser {
     }
 
     private static func firstWordRange(of phrase: String, in text: String) -> NSRange? {
-        let escaped = NSRegularExpression.escapedPattern(for: phrase.trimmingCharacters(in: .whitespaces))
-        guard !escaped.isEmpty,
-              let regex = compiledRegex(#"(?i)\b\#(escaped)\b"#) else {
+        let trimmed = phrase.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        let escaped = NSRegularExpression.escapedPattern(for: trimmed)
+        let isASCIIOnly = trimmed.unicodeScalars.allSatisfy(\.isASCII)
+        let pattern = isASCIIOnly
+            ? #"(?i)\b\#(escaped)\b"#
+            : #"(?i)(?<![\p{L}\p{N}\p{Mn}])\#(escaped)(?![\p{L}\p{N}\p{Mn}])"#
+        guard let regex = compiledRegex(pattern) else {
             return nil
         }
         return regex.firstMatch(in: text, range: fullRange(of: text))?.range

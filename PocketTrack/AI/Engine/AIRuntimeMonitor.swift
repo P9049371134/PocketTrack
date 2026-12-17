@@ -143,17 +143,33 @@ final class AIRuntimeMonitor {
         powerStateChangedHandler = handler
     }
 
-    func recordEvent(kind: AIDiagnosticEventKind, summary: String) {
+    func recordEvent(
+        kind: AIDiagnosticEventKind,
+        summary: String,
+        failureClassification: AIFailureClassification? = nil
+    ) {
         // Event details can contain model output, filters, and financial values.
-        // Keep only the app-defined event kind in both the UI and exported report.
-        diagnosticEvents.append(AIDiagnosticEvent(kind: kind, summary: Self.sanitizedEventSummary(kind: kind)))
+        // Keep only the app-defined event kind and sanitized failure enum in both the UI and exported report.
+        diagnosticEvents.append(
+            AIDiagnosticEvent(
+                kind: kind,
+                summary: Self.sanitizedEventSummary(kind: kind, failureClassification: failureClassification),
+                failureClassification: failureClassification
+            )
+        )
         if diagnosticEvents.count > 60 {
             diagnosticEvents.removeFirst(diagnosticEvents.count - 60)
         }
     }
 
-    nonisolated static func sanitizedEventSummary(kind: AIDiagnosticEventKind) -> String {
-        "Event: \(kind.rawValue)"
+    nonisolated static func sanitizedEventSummary(
+        kind: AIDiagnosticEventKind,
+        failureClassification: AIFailureClassification? = nil
+    ) -> String {
+        if let failureClassification {
+            return "Event: \(kind.rawValue) [\(failureClassification.rawValue)]"
+        }
+        return "Event: \(kind.rawValue)"
     }
 
     func recordConfigurationTransitions(
@@ -279,7 +295,8 @@ final class AIRuntimeMonitor {
             "Thermal: \(snap.thermalStateDescription) | Low Power: \(snap.isLowPowerModeEnabled ? "On" : "Off")",
             "Model Reloads: \(diagnostics?.modelReloadCount ?? 0) | Context Rebuilds: \(diagnostics?.contextRebuildCount ?? 0) | Reused Prefix: \(diagnostics?.cachedPrefixTokenCount ?? 0) tok",
             latestTurnTelemetry.map { t in
-                "Last Turn: \(t.llmPassCount) passes, \(t.executedToolCount) tools (\(t.reusedToolCount) reused), prefill \(t.prefillDurationMs)ms, TTFT \(t.timeToFirstTokenMs)ms, synth \(t.synthesisDurationMs)ms, total \(t.totalDurationMs)ms, speed \(t.decodeTokensPerSecond) tok/s, finish: \(t.finishReasonDisplay), sampledPeak: \(t.sampledPeakFootprintMB) MB"
+                let classTag = t.failureClassification.map { ", classification: \($0.rawValue)" } ?? ""
+                return "Last Turn: \(t.llmPassCount) passes, \(t.executedToolCount) tools (\(t.reusedToolCount) reused), prefill \(t.prefillDurationMs)ms, TTFT \(t.timeToFirstTokenMs)ms, synth \(t.synthesisDurationMs)ms, total \(t.totalDurationMs)ms, speed \(t.decodeTokensPerSecond) tok/s, finish: \(t.finishReasonDisplay)\(classTag), sampledPeak: \(t.sampledPeakFootprintMB) MB"
             } ?? "Last Turn: No generation telemetry recorded yet.",
             "Recent Non-Sensitive Events:",
             diagnosticEvents.suffix(12).map { "- [\($0.kind.rawValue)] \($0.summary)" }.joined(separator: "\n")

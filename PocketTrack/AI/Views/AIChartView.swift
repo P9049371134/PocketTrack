@@ -10,6 +10,7 @@ import Charts
 import SwiftUI
 
 struct AIChartView: View {
+    @AppStorage("pockettrack_privacy_masked") private var isPrivacyMasked = false
     let spec: AIChartSpec
 
     @State private var selectedLabel: String?
@@ -40,7 +41,7 @@ struct AIChartView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if !spec.points.isEmpty {
+                    if !spec.points.isEmpty && !isPrivacyMasked {
                         Button {
                             isExpandedPresented = true
                         } label: {
@@ -54,11 +55,22 @@ struct AIChartView: View {
                     }
                 }
 
-                if let selectedLabel, let matchingPoint = selectedPoints(for: selectedLabel).first {
+                if let selectedLabel, !isPrivacyMasked, let matchingPoint = selectedPoints(for: selectedLabel).first {
                     selectedCallout(for: selectedLabel, points: selectedPoints(for: selectedLabel), first: matchingPoint)
                 }
 
-                if spec.points.isEmpty {
+                if isPrivacyMasked {
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                        .fill(AppTheme.controlBackground)
+                        .frame(height: 120)
+                        .overlay {
+                            Label("Chart hidden in Privacy Mode", systemImage: "eye.slash")
+                                .font(AppTheme.Typography.caption)
+                                .foregroundStyle(AppTheme.textSecondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Financial chart hidden in Privacy Mode")
+                } else if spec.points.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "chart.bar.xaxis")
                             .foregroundStyle(.secondary)
@@ -83,15 +95,28 @@ struct AIChartView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        if let selectedLabel, let matchingPoint = selectedPoints(for: selectedLabel).first {
-                            selectedCallout(for: selectedLabel, points: selectedPoints(for: selectedLabel), first: matchingPoint)
+                        if isPrivacyMasked {
+                            RoundedRectangle(cornerRadius: AppTheme.Radius.compact, style: .continuous)
+                                .fill(AppTheme.controlBackground)
+                                .frame(height: 180)
+                                .overlay {
+                                    Label("Chart and values hidden in Privacy Mode", systemImage: "eye.slash")
+                                        .font(AppTheme.Typography.caption)
+                                        .foregroundStyle(AppTheme.textSecondary)
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel("Financial chart and verified values hidden in Privacy Mode")
+                        } else {
+                            if let selectedLabel, let matchingPoint = selectedPoints(for: selectedLabel).first {
+                                selectedCallout(for: selectedLabel, points: selectedPoints(for: selectedLabel), first: matchingPoint)
+                            }
+                            chartBody(height: 300)
+                            dataTable
                         }
-                        chartBody(height: 300)
-                        dataTable
                     }
                     .padding()
                 }
-                .background(AppTheme.screenBackground)
+                .background(EmeraldFlowBackdrop())
                 .navigationTitle("Chart Detail")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

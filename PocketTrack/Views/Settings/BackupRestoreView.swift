@@ -38,7 +38,9 @@ struct BackupRestoreView: View {
             backupAndRestoreActionsSection
             csvExportSection
         }
-        .background(AppTheme.screenBackground)
+        .scrollContentBackground(.hidden)
+        .background(EmeraldFlowBackdrop())
+        .hidesFloatingEmeraldOrb()
         .navigationTitle("Backup & Restore")
         .navigationBarTitleDisplayMode(.inline)
         .overlay {

@@ -26,6 +26,7 @@ struct ReceiptReviewView: View {
 
     @State private var isShowingFullReceipt = false
     @State private var isShowingRecognizedText = false
+    @State private var hasConfirmedDraft = false
     @FocusState private var isAmountFocused: Bool
 
     private var eligibleCategories: [Category] {
@@ -59,16 +60,19 @@ struct ReceiptReviewView: View {
             .animation(AppMotion.snappy(reduceMotion), value: viewModel.validationMessage)
             .animation(AppMotion.snappy(reduceMotion), value: viewModel.selectedPaymentMethod)
         }
-        .background(AppTheme.screenBackground)
+        .background(EmeraldFlowBackdrop())
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             StickyActionBar(
                 title: actionButtonTitle,
                 subtitle: confirmationSubtitle,
-                tint: AppTheme.brandEmerald
+                tint: AppTheme.brandEmerald,
+                isDisabled: hasConfirmedDraft
             ) {
+                guard !hasConfirmedDraft else { return }
                 isAmountFocused = false
                 if let draft = viewModel.confirmAndBuildDraft() {
+                    hasConfirmedDraft = true
                     onConfirmDraft(draft)
                 }
             }

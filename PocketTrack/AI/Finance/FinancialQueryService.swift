@@ -886,7 +886,7 @@ enum FinancialQueryService {
             return .ambiguous("Please specify a valid date in YYYY-MM-DD format.")
         }
 
-        // 2. Named month day year: "June 14, 2025" / "Jun 14 2025"
+        // 2. Named month day year: "December 13, 2026" / "Dec 13 2026"
         let monthNames = "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec"
         if let match = lower.range(of: #"\b("# + monthNames + #")\s+(\d{1,2}),?\s+(20\d{2})\b"#, options: .regularExpression) {
             let parts = String(lower[match])
@@ -939,7 +939,7 @@ enum FinancialQueryService {
             if parts.count == 3 {
                 let first = parts[0], second = parts[1], year = parts[2]
                 if first <= 12 && second <= 12 && first != second {
-                    return .ambiguous("The date \(String(lower[match])) is ambiguous (could be day/month or month/day). Please clarify using a month name such as 'June 14, 2025' or '2025-06-14'.")
+                    return .ambiguous("The date \(String(lower[match])) is ambiguous (could be day/month or month/day). Please clarify using a month name such as 'December 13, 2026' or '2026-12-13'.")
                 }
                 if first > 12, let date = validCalendarDate(year: year, month: second, day: first, calendar: calendar) {
                     return .resolved(LedgerCalculator.dateRange(for: .daily, anchorDate: date, calendar: calendar), preset: .custom)
@@ -1209,5 +1209,119 @@ enum FinancialQueryService {
 
     nonisolated static func absDecimal(_ value: Decimal) -> Decimal {
         value < .zero ? -value : value
+    }
+
+    static func decimalMedian(of sortedAscending: [Decimal]) -> Decimal? {
+        guard !sortedAscending.isEmpty else { return nil }
+        let count = sortedAscending.count
+        if count % 2 == 1 {
+            return sortedAscending[count / 2]
+        }
+        let lower = sortedAscending[(count / 2) - 1]
+        let upper = sortedAscending[count / 2]
+        return LedgerCalculator.roundDecimal((lower + upper) / Decimal(2), scale: 2)
+    }
+
+    struct ExtendedSnapshotStatistics: Equatable, Sendable {
+        let expenseCount: Int
+        let incomeCount: Int
+        let averageExpense: Decimal
+        let medianExpense: Decimal?
+        let largestExpense: AITransactionSnippet?
+        let smallestExpense: AITransactionSnippet?
+        let upiExpenseCount: Int
+        let cashExpenseCount: Int
+    }
+
+    static func computeExtendedStatistics(
+        in context: ModelContext,
+        preset: AIQueryPeriodPreset = .thisMonth,
+        customStartISO: String? = nil,
+        customEndISO: String? = nil,
+        monthYYYYMM: String? = nil,
+        categoryNameFilter: String? = nil,
+        paymentMethodFilter: PaymentMethod? = nil,
+        transactionTypeFilter: TransactionType? = nil,
+        searchKeyword: String? = nil,
+        minAmount: Decimal? = nil,
+        maxAmount: Decimal? = nil,
+        referenceDate: Date = .now,
+        calendar: Calendar = .current
+    ) throws -> ExtendedSnapshotStatistics {
+        let allTransactions = try context.fetch(FetchDescriptor<Transaction>())
+        let range = resolveDateRange(
+            preset: preset,
+            customStartISO: customStartISO,
+            customEndISO: customEndISO,
+            monthYYYYMM: monthYYYYMM,
+            referenceDate: referenceDate,
+            calendar: calendar
+        )
+        var filtered = LedgerCalculator.personalTransactions(in: allTransactions, within: range)
+        let ignoredGenericCategories: Set<String> = ["all", "expense", "expenses", "spending", "income", "transaction", "transactions"]
+        if let catFilter = categoryNameFilter?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !catFilter.isEmpty,
+           !ignoredGenericCategories.contains(catFilter.lowercased()) {
+            let categories = try context.fetch(FetchDescriptor<Category>())
+            let resolvedID = categories.first { $0.name.localizedCaseInsensitiveCompare(catFilter) == .orderedSame }?.id
+            filtered = filtered.filter {
+                if let resolvedID { return $0.category?.id == resolvedID }
+                return $0.category == nil && catFilter.lowercased() == "uncategorized"
+            }
+        }
+        if let pmFilter = paymentMethodFilter {
+            filtered = filtered.filter { $0.paymentMethod == pmFilter }
+        }
+        if let typeFilter = transactionTypeFilter, typeFilter.isPersonalTransaction {
+            filtered = filtered.filter { $0.type == typeFilter }
+        }
+        if let kw = searchKeyword?.trimmingCharacters(in: .whitespacesAndNewlines), !kw.isEmpty {
+            filtered = filtered.filter { tx in
+                tx.note.localizedCaseInsensitiveContains(kw)
+                    || (tx.category?.name ?? "").localizedCaseInsensitiveContains(kw)
+            }
+        }
+        if let minAmount { filtered = filtered.filter { $0.amount >= minAmount } }
+        if let maxAmount { filtered = filtered.filter { $0.amount <= maxAmount } }
+
+        let expenses = filtered.filter { $0.type == .expense }
+        let incomes = filtered.filter { $0.type == .income }
+        let sortedAscending = expenses.sorted {
+            if $0.amount != $1.amount { return $0.amount < $1.amount }
+            return $0.date > $1.date
+        }
+        let median = decimalMedian(of: sortedAscending.map(\.amount))
+        let totalExp = expenses.reduce(Decimal.zero) { $0 + $1.amount }
+        let avgExp: Decimal = expenses.isEmpty ? .zero : LedgerCalculator.roundDecimal(totalExp / Decimal(expenses.count), scale: 2)
+
+        func snippet(for tx: Transaction?) -> AITransactionSnippet? {
+            guard let tx else { return nil }
+            return AITransactionSnippet(
+                id: tx.id,
+                dateISO: isoDayString(tx.date, calendar: calendar),
+                type: tx.type.rawValue,
+                amount: tx.amount,
+                amountFormatted: INRFormatter.string(from: tx.amount),
+                categoryName: tx.category?.name ?? "Uncategorized",
+                paymentMethod: tx.paymentMethod.displayName,
+                sanitizedNote: sanitizeUntrustedText(tx.note),
+                hasReceipt: tx.receiptPhotoFilename != nil
+            )
+        }
+
+        let largest = expenses.max { a, b in
+            if a.amount != b.amount { return a.amount < b.amount }
+            return a.date < b.date
+        }
+        return ExtendedSnapshotStatistics(
+            expenseCount: expenses.count,
+            incomeCount: incomes.count,
+            averageExpense: avgExp,
+            medianExpense: median,
+            largestExpense: snippet(for: largest),
+            smallestExpense: snippet(for: sortedAscending.first),
+            upiExpenseCount: expenses.filter { $0.paymentMethod == .upi }.count,
+            cashExpenseCount: expenses.filter { $0.paymentMethod == .cash }.count
+        )
     }
 }

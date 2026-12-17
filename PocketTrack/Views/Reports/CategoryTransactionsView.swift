@@ -8,6 +8,7 @@ import SwiftUI
 
 /// Displays personal expense transactions for a specific category within a report date window.
 struct CategoryTransactionsView: View {
+    @AppStorage("pockettrack_privacy_masked") private var isPrivacyMasked = false
     @Query(sort: \Transaction.date, order: .reverse) private var allTransactions: [Transaction]
 
     let categoryID: UUID?
@@ -27,22 +28,26 @@ struct CategoryTransactionsView: View {
     var body: some View {
         List {
             Section {
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(range.title)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(AppTheme.Typography.caption)
+                            .foregroundStyle(AppTheme.textSecondary)
                         Text("\(matchingTransactions.count) \(matchingTransactions.count == 1 ? "expense" : "expenses")")
                             .font(.subheadline.weight(.medium))
+                            .foregroundStyle(AppTheme.textPrimary)
                     }
                     Spacer()
-                    AmountText(
+                    PrivacyMaskedAmountText(
                         amount: totalSpent > .zero ? -totalSpent : .zero,
                         colorOverride: totalSpent > .zero ? AppTheme.negative : AppTheme.neutral,
-                        font: .title3.weight(.bold)
+                        font: .title3.weight(.bold),
+                        isPrivacyMasked: isPrivacyMasked
                     )
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, AppTheme.Spacing.xs)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
 
             if matchingTransactions.isEmpty {
@@ -52,21 +57,34 @@ struct CategoryTransactionsView: View {
                         systemImage: "tray",
                         description: Text("No expenses remain in \(categoryName) for this period.")
                     )
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
                 }
             } else {
-                Section("Transactions") {
+                Section {
                     ForEach(matchingTransactions) { transaction in
                         NavigationLink {
                             TransactionDetailView(transaction: transaction)
                         } label: {
-                            TransactionRowView(transaction: transaction)
+                            TransactionRowView(
+                                transaction: transaction,
+                                isPrivacyMasked: isPrivacyMasked
+                            )
                         }
+                        .listRowBackground(Color.clear)
+                        .listRowSeparatorTint(AppTheme.separator.opacity(0.6))
                     }
+                } header: {
+                    Text("Transactions")
+                        .font(AppTheme.Typography.caption.weight(.semibold))
+                        .foregroundStyle(AppTheme.textSecondary)
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .background(AppTheme.screenBackground)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .background(EmeraldFlowBackdrop())
+        .hidesFloatingEmeraldOrb()
         .navigationTitle(categoryName)
         .navigationBarTitleDisplayMode(.inline)
     }

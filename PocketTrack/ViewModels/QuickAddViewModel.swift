@@ -57,6 +57,10 @@ final class QuickAddViewModel {
         return nil
     }
 
+    var isAmountValid: Bool {
+        parsedAmount != nil
+    }
+
     var isPersonalTransaction: Bool {
         selectedType.isPersonalTransaction
     }

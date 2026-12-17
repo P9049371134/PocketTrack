@@ -62,7 +62,9 @@ struct CategoryFormView: View {
                 .animation(AppMotion.snappy(reduceMotion), value: viewModel.selectedColorHex)
                 .animation(AppMotion.snappy(reduceMotion), value: viewModel.selectedIconName)
             }
-            .background(AppTheme.screenBackground)
+            .scrollContentBackground(.hidden)
+            .background(EmeraldFlowBackdrop())
+            .hidesFloatingEmeraldOrb()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(viewModel.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)

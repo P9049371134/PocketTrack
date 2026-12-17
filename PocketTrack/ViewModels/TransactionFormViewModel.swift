@@ -45,6 +45,7 @@ final class TransactionFormViewModel {
     var saveErrorMessage: String?
     var duplicateMatches: [DuplicateExpenseMatch] = []
     private(set) var isSaving = false
+    private(set) var hasSaved = false
     private var hasAttemptedSave = false
     private(set) var isFromReceiptScan = false
     private(set) var isFromSmartAdd = false
@@ -281,7 +282,7 @@ final class TransactionFormViewModel {
     }
 
     func save(in modelContext: ModelContext) -> Bool {
-        guard !isSaving else { return false }
+        guard !isSaving, !hasSaved else { return false }
 
         hasAttemptedSave = true
         saveErrorMessage = nil
@@ -362,6 +363,7 @@ final class TransactionFormViewModel {
                         operations: persistenceOperations
                     )
                 }
+                hasSaved = true
                 onPostCommit(modelContext)
                 return true
             } catch {
@@ -391,6 +393,7 @@ final class TransactionFormViewModel {
 
             do {
                 try persistenceOperations.save(modelContext)
+                hasSaved = true
                 onPostCommit(modelContext)
                 return true
             } catch {

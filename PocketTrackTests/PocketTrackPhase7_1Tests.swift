@@ -3,14 +3,14 @@
 //  PocketTrackTests
 //
 //  Deterministic automated regression tests covering every Phase 7.1 defect
-//  covering synthetic AI agent regression cases:
+//  observed on physical iPhone 15 Plus testing (P7.1-01 through P7.1-21):
 //  - Backend retention & Metal->CPU fallback reasons without 8K->2K shrink
 //  - Adaptive context sizing synchronization & 2281-at-2048 overflow recovery
 //  - Conservative output reservation
 //  - General-question routing & Chat-mode isolation without financial DB reads/leaks
 //  - Semantic duplicate-tool suppression & chart artifact deduplication
 //  - Bar -> Circular Donut presentation transformation without duplicate charts
-//  - Complete 6-category ₹1,200 fixture without compaction slicing to ₹1,050
+//  - Complete 6-category ₹1,456 fixture without compaction slicing to ₹1,291
 //  - Net cashflow = Income - Expenses sign/formula & actual-vs-projected checks
 //  - Required metric completeness, bounded correction & deterministic suppression
 //  - Cancellation, backward privacy settings decode & interactive draft default OFF
@@ -36,9 +36,9 @@ struct PocketTrackPhase7_1Tests {
         return container
     }
 
-    /// Seeds a synthetic 6-category current-month ledger fixture:
-    /// ₹1,200 total UPI expenses across 20 synthetic transactions and 6 categories, ₹0 income, -₹1,200 net cashflow.
-    private func seedSyntheticSixCategoryFixture(in context: ModelContext, now: Date = .now) throws {
+    /// Reproduces the exact verified Observation G current-month ledger:
+    /// ₹1,456 total UPI expenses across 20 transactions and 6 categories, ₹0 income, -₹1,456 net cashflow.
+    private func seedObservationGMonthFixture(in context: ModelContext, now: Date = .now) throws {
         let cats = try context.fetch(FetchDescriptor<PocketTrack.Category>())
         func cat(_ needle: String) -> PocketTrack.Category {
             cats.first { $0.name.localizedCaseInsensitiveContains(needle) } ?? cats[0]
@@ -47,16 +47,16 @@ struct PocketTrackPhase7_1Tests {
         let cal = Calendar.current
         let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? now
 
-        // 20 synthetic transactions:
-        // Food & Dining: 400 (6 tx), Transport: 300 (5 tx), Groceries: 200 (3 tx),
-        // Bills & Utilities: 150 (3 tx), Other: 100 (2 tx), Shopping: 50 (1 tx) => Total = 1200
+        // 20 transactions matching verified totals:
+        // Food & Dining: 635 (6 tx), Transport: 504 (5 tx), Groceries: 152 (3 tx),
+        // Bills & Utilities: 130 (3 tx), Other: 30 (2 tx), Shopping: 5 (1 tx) => Total = 1456
         let breakdown: [(PocketTrack.Category, [Int], String)] = [
-            (cat("Food"), [140, 110, 60, 40, 30, 20], "Meal"),
-            (cat("Transport"), [100, 80, 50, 40, 30], "Ride"),
-            (cat("Grocer"), [80, 70, 50], "Groceries"),
-            (cat("Bills"), [60, 50, 40], "Utility"),
-            (cat("Other"), [60, 40], "Misc"),
-            (cat("Shopping"), [50], "Item")
+            (cat("Food"), [150, 125, 110, 95, 85, 70], "Meal"),
+            (cat("Transport"), [140, 120, 104, 80, 60], "Ride"),
+            (cat("Grocer"), [62, 50, 40], "Groceries"),
+            (cat("Bills"), [60, 40, 30], "Utility"),
+            (cat("Other"), [20, 10], "Misc"),
+            (cat("Shopping"), [5], "Item")
         ]
 
         var dayOffset = 0
@@ -232,15 +232,15 @@ struct PocketTrackPhase7_1Tests {
         defer { try? FileManager.default.removeItem(at: root) }
 
         let container = try makeInMemoryContainer()
-        try seedSyntheticSixCategoryFixture(in: container.mainContext)
+        try seedObservationGMonthFixture(in: container.mainContext)
 
         // Simulate a host constrained to 2048 tokens:
         // Pass 1 executes tool call; Pass 2 (with 8 long turns + toolCatalogPrompt + topTransactions)
-        // exceeds 2048 in planning and transitions straight into compacted synthesis without crashing (Compaction Guard).
+        // exceeds 2048 in planning and transitions straight into compacted synthesis without crashing (Obs D).
         let mockEngine = MockPhase71LLMEngine(
             scriptedOutputs: [
                 "<tool_call>{\"name\":\"query_financial_summary\",\"arguments\":{\"period\":\"this_month\"}}</tool_call>",
-                "Expenses are ₹1,200 across Food & Dining ₹400, Transport ₹300, Groceries ₹200, Bills & Utilities ₹150, Other ₹100, and Shopping ₹50. Net cashflow is -₹1,200."
+                "Expenses are ₹1,456 across Food & Dining ₹635, Transport ₹504, Groceries ₹152, Bills & Utilities ₹130, Other ₹30, and Shopping ₹5. Net cashflow is -₹1,456."
             ],
             forcedActiveContext: 2048,
             throwOverflowOnPromptTokensAbove: 1950,
@@ -266,7 +266,7 @@ struct PocketTrackPhase7_1Tests {
             onStageChange: { _ in },
             onStreamingText: { _ in }
         )
-        #expect(turnResult.assistantMessage.content.contains("₹1,200"))
+        #expect(turnResult.assistantMessage.content.contains("₹1,456"))
         #expect(turnResult.contextUsage.allocatedContextTokens == 2048)
         #expect(turnResult.contextUsage.compactionApplied == true)
     }
@@ -305,14 +305,14 @@ struct PocketTrackPhase7_1Tests {
         }
     }
 
-    // MARK: - 6. General Questions Isolate From Financial Tools & Disclaimers (Isolation)
+    // MARK: - 6. General Questions Isolate From Financial Tools & Disclaimers (Obs E / P7.1-05, P7.1-06)
 
     @Test func generalKnowledgePromptsSkipFinancialToolsAndPersonalContext() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("P71-General-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
         let container = try makeInMemoryContainer()
-        try seedSyntheticSixCategoryFixture(in: container.mainContext)
+        try seedObservationGMonthFixture(in: container.mainContext)
 
         let mockEngine = MockPhase71LLMEngine(scriptedOutputs: [
             "Machine learning teaches software to learn patterns from data instead of following fixed rules.",
@@ -323,10 +323,10 @@ struct PocketTrackPhase7_1Tests {
 
         // Even with prior financial context & memory populated, general prompts stay 100% isolated.
         var conversation = AIConversation(mode: .auto)
-        conversation.memory.activeMonthISO = "2025-12"
+        conversation.memory.activeMonthISO = "2026-12"
         conversation.memory.activeCategoryName = "Food & Dining"
         conversation.messages.append(AIChatMessage(role: .user, content: "How much did I spend?"))
-        conversation.messages.append(AIChatMessage(role: .assistant, content: "You spent ₹1,200.", usedFinancialData: true))
+        conversation.messages.append(AIChatMessage(role: .assistant, content: "You spent ₹1,456.", usedFinancialData: true))
 
         let mlTurn = try await AIAgentController.runTurn(
             userText: "Explain machine learning in simple words",
@@ -359,7 +359,7 @@ struct PocketTrackPhase7_1Tests {
         for req in sentRequests {
             let joined = req.map(\.content).joined(separator: "\n")
             #expect(!joined.contains("query_financial_summary"))
-            #expect(!joined.contains("₹1,200"))
+            #expect(!joined.contains("₹1,456"))
             #expect(!joined.contains("Recorded cashflow is not a bank balance"))
         }
     }
@@ -371,7 +371,7 @@ struct PocketTrackPhase7_1Tests {
         defer { try? FileManager.default.removeItem(at: root) }
 
         let container = try makeInMemoryContainer()
-        try seedSyntheticSixCategoryFixture(in: container.mainContext)
+        try seedObservationGMonthFixture(in: container.mainContext)
 
         let mockEngine = MockPhase71LLMEngine(scriptedOutputs: [
             "An index fund tracks a market benchmark like Nifty 50 with low fees."
@@ -462,12 +462,12 @@ struct PocketTrackPhase7_1Tests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("P71-DupChart-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let container = try makeInMemoryContainer()
-        try seedSyntheticSixCategoryFixture(in: container.mainContext, now: now)
+        try seedObservationGMonthFixture(in: container.mainContext, now: now)
 
         let mockEngine = MockPhase71LLMEngine(scriptedOutputs: [
             "<tool_call>{\"name\":\"generate_chart\",\"arguments\":{\"chart_kind\":\"category_breakdown\",\"period\":\"this_month\"}}</tool_call>",
             "<tool_call>{\"name\":\"generate_chart\",\"arguments\":{\"chart_kind\":\"category_breakdown\",\"style\":\"bar\",\"title\":\"Duplicate\"}}</tool_call>",
-            "Your total spending this month is ₹1,200."
+            "Your total spending this month is ₹1,456."
         ])
         let (manager, _) = try makeConfiguredManager(engine: mockEngine, baseDir: root)
         let storage = AIChatStorageService(rootDirectoryURL: root.appendingPathComponent("Conversations"))
@@ -495,19 +495,19 @@ struct PocketTrackPhase7_1Tests {
         AIAgentController.clearReadToolCache()
 
         let container = try makeInMemoryContainer()
-        try seedSyntheticSixCategoryFixture(in: container.mainContext)
+        try seedObservationGMonthFixture(in: container.mainContext)
         let rev1 = FinancialQueryService.computeFinancialDataRevision(in: container.mainContext)
 
         let mockEngine = MockPhase71LLMEngine(scriptedOutputs: [
             "<tool_call>{\"name\":\"query_financial_summary\",\"arguments\":{\"period\":\"this_month\"}}</tool_call>",
             "READY",
-            "Your total expenses are ₹1,200.",
+            "Your total expenses are ₹1,456.",
             "<tool_call>{\"name\":\"query_financial_summary\",\"arguments\":{\"period\":\"this_month\"}}</tool_call>",
             "READY",
-            "Your total expenses are ₹1,200.",
+            "Your total expenses are ₹1,456.",
             "<tool_call>{\"name\":\"query_financial_summary\",\"arguments\":{\"period\":\"this_month\"}}</tool_call>",
             "READY",
-            "Your total expenses are ₹1,300."
+            "Your total expenses are ₹1,556."
         ])
         let (manager, _) = try makeConfiguredManager(engine: mockEngine, baseDir: root)
         let storage = AIChatStorageService(rootDirectoryURL: root.appendingPathComponent("Conversations"))
@@ -538,7 +538,7 @@ struct PocketTrackPhase7_1Tests {
         )
         #expect((second.telemetry?.reusedToolCount ?? 0) == 1)
 
-        // Mutate database -> revision changes -> cache automatically invalidates and reflects new ₹1,300!
+        // Mutate database -> revision changes -> cache automatically invalidates and reflects new ₹1,556!
         let food = try container.mainContext.fetch(FetchDescriptor<PocketTrack.Category>()).first!
         container.mainContext.insert(Transaction(amount: Decimal(100), type: .expense, paymentMethod: .cash, category: food, note: "Extra", date: .now))
         try container.mainContext.save()
@@ -556,17 +556,17 @@ struct PocketTrackPhase7_1Tests {
             onStreamingText: { _ in }
         )
         #expect((third.telemetry?.reusedToolCount ?? 0) == 0)
-        #expect(third.assistantMessage.content.contains("₹1,300"))
+        #expect(third.assistantMessage.content.contains("₹1,556"))
     }
 
-    // MARK: - 10. Chart Format Transformation Without Duplicate Charts (Chart Transform)
+    // MARK: - 10. Chart Format Transformation Without Duplicate Charts (Obs F / P7.1-08)
 
     @Test func chartFormatChangeProducesOneDonutWithoutRepeatingBarCharts() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("P71-ChartTransform-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
         let container = try makeInMemoryContainer()
-        try seedSyntheticSixCategoryFixture(in: container.mainContext)
+        try seedObservationGMonthFixture(in: container.mainContext)
 
         let summary = try FinancialQueryService.queryFinancialSummary(in: container.mainContext, preset: .thisMonth)
         let initialBarChart = AIChartService.buildCategoryBreakdownChart(from: summary, preferredKind: .bar)
@@ -602,11 +602,11 @@ struct PocketTrackPhase7_1Tests {
         #expect(await mockEngine.requests.isEmpty)
     }
 
-    // MARK: - 11. Complete 6-Category ₹1,200 & All-Transactions List Card Integrity
+    // MARK: - 11. Complete 6-Category ₹1,456 & All-Transactions List Card Integrity (Obs G / P7.1-09)
 
     @Test func sixCategoryFixturePreservesAllCategoriesAndFull20TxCount() async throws {
         let container = try makeInMemoryContainer()
-        try seedSyntheticSixCategoryFixture(in: container.mainContext)
+        try seedObservationGMonthFixture(in: container.mainContext)
 
         let result = try FinancialQueryService.queryFinancialSummary(
             in: container.mainContext,
@@ -614,14 +614,14 @@ struct PocketTrackPhase7_1Tests {
             limit: 20
         )
 
-        #expect(result.totalExpenses == Decimal(1200))
+        #expect(result.totalExpenses == Decimal(1456))
         #expect(result.totalIncome == Decimal.zero)
-        #expect(result.netCashflow == Decimal(-1200))
+        #expect(result.netCashflow == Decimal(-1456))
         #expect(result.matchingTransactionsCount == 20)
-        #expect(result.upiExpenses == Decimal(1200))
+        #expect(result.upiExpenses == Decimal(1456))
         #expect(result.cashExpenses == Decimal.zero)
         #expect(result.categoryBreakdown.count == 6)
-        #expect(result.categoryBreakdown.reduce(Decimal.zero) { $0 + $1.totalSpent } == Decimal(1200))
+        #expect(result.categoryBreakdown.reduce(Decimal.zero) { $0 + $1.totalSpent } == Decimal(1456))
         #expect(result.isComplete == true)
         #expect(result.hasMoreTransactions == false)
 
@@ -641,21 +641,21 @@ struct PocketTrackPhase7_1Tests {
         #expect(output.groundingFacts.hasProjectedForecastData == false)
     }
 
-    // MARK: - 12. Category Misattribution Rejection & Deterministic Fallback Suppression
+    // MARK: - 12. Category Misattribution Rejection & Deterministic Fallback Suppression (Obs G / P7.1-13)
 
     @Test func ungroundedCategoryMismatchTriggersCorrectionThenDeterministicSuppression() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("P71-Suppress-\(UUID())", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
         let container = try makeInMemoryContainer()
-        try seedSyntheticSixCategoryFixture(in: container.mainContext)
+        try seedObservationGMonthFixture(in: container.mainContext)
 
-        // Twice produce wrong partial sum / swapped category prose (Obs G: ₹1,050 instead of ₹1,200, or wrong attribution):
+        // Twice produce wrong partial sum / swapped category prose (Obs G: ₹1,291 instead of ₹1,456, or wrong attribution):
         let mockEngine = MockPhase71LLMEngine(scriptedOutputs: [
             "<tool_call>{\"name\":\"query_financial_summary\",\"arguments\":{\"period\":\"this_month\"}}</tool_call>",
             "READY",
-            "Food & Dining was ₹300 and Groceries ₹200, with total spending ₹1,050.",
-            "Food & Dining was ₹300 with total spending ₹1,050."
+            "Food & Dining was ₹504 and Groceries ₹152, with total spending ₹1,291.",
+            "Food & Dining was ₹504 with total spending ₹1,291."
         ])
         let (manager, _) = try makeConfiguredManager(engine: mockEngine, baseDir: root)
         let storage = AIChatStorageService(rootDirectoryURL: root.appendingPathComponent("Conversations"))
@@ -673,20 +673,20 @@ struct PocketTrackPhase7_1Tests {
 
         // Should have run: planning tool -> READY -> bad1 -> bad2 -> suppressed into deterministic truth.
         #expect(await mockEngine.requests.count == 4)
-        #expect(!turnResult.assistantMessage.content.contains("₹1,050"))
-        #expect(turnResult.assistantMessage.content.contains("₹1,200"))
-        #expect(turnResult.assistantMessage.content.contains("Food & Dining: ₹400"))
-        #expect(turnResult.assistantMessage.content.contains("Shopping: ₹50"))
+        #expect(!turnResult.assistantMessage.content.contains("₹1,291"))
+        #expect(turnResult.assistantMessage.content.contains("₹1,456"))
+        #expect(turnResult.assistantMessage.content.contains("Food & Dining: ₹635"))
+        #expect(turnResult.assistantMessage.content.contains("Shopping: ₹5"))
     }
 
-    // MARK: - 13. Net Cashflow Sign & Formula Guard (Cashflow Formula)
+    // MARK: - 13. Net Cashflow Sign & Formula Guard (Obs H / P7.1-11)
 
     @Test func netCashflowValidatorCatchesInvertedFormulaAndMissingMinusSign() {
         let facts = AISemanticGroundingFacts(
-            totalExpenses: Decimal(1200),
+            totalExpenses: Decimal(1456),
             totalIncome: Decimal(0),
-            netCashflow: Decimal(-1200),
-            upiExpenses: Decimal(1200),
+            netCashflow: Decimal(-1456),
+            upiExpenses: Decimal(1456),
             cashExpenses: Decimal.zero,
             matchingTransactionsCount: 20,
             categoryAmounts: ["Food & Dining": Decimal(635)],
@@ -696,57 +696,57 @@ struct PocketTrackPhase7_1Tests {
         )
 
         let badFormula = AIResponseValidator.validateFinalAnswer(
-            rawText: "Total Income is ₹0, Total Expenses are ₹1,200, and Net Cashflow is expenses minus income = ₹1,200.",
+            rawText: "Total Income is ₹0, Total Expenses are ₹1,456, and Net Cashflow is expenses minus income = ₹1,456.",
             usedFinancialData: true,
-            verifiedNumbers: [0, 1200, -1200],
+            verifiedNumbers: [0, 1456, -1456],
             toolSummariesPresent: true,
             semanticFacts: facts
         )
         #expect(!badFormula.passesStrictGrounding)
 
         let badPositiveSign = AIResponseValidator.validateFinalAnswer(
-            rawText: "Total Income: ₹0, Total Expenses: ₹1,200, Net Cashflow: ₹1,200.",
+            rawText: "Total Income: ₹0, Total Expenses: ₹1,456, Net Cashflow: ₹1,456.",
             usedFinancialData: true,
-            verifiedNumbers: [0, 1200, -1200],
+            verifiedNumbers: [0, 1456, -1456],
             toolSummariesPresent: true,
             semanticFacts: facts
         )
         #expect(!badPositiveSign.passesStrictGrounding)
 
         let valid = AIResponseValidator.validateFinalAnswer(
-            rawText: "Total Income: ₹0, Total Expenses: ₹1,200, Net Cashflow (Income - Expenses): -₹1,200.",
+            rawText: "Total Income: ₹0, Total Expenses: ₹1,456, Net Cashflow (Income - Expenses): -₹1,456.",
             usedFinancialData: true,
-            verifiedNumbers: [0, 1200, -1200],
+            verifiedNumbers: [0, 1456, -1456],
             toolSummariesPresent: true,
             semanticFacts: facts
         )
         #expect(valid.passesStrictGrounding)
     }
 
-    // MARK: - 14. Recorded Actual vs Projected Forecast Classification (Actual vs Projected)
+    // MARK: - 14. Recorded Actual vs Projected Forecast Classification (Obs I / P7.1-12)
 
     @Test func actualHistoricalDataRejectsProjectedLabelsAndStripsFalseProjections() {
         let recordedFacts = AISemanticGroundingFacts(
-            totalExpenses: Decimal(1200),
+            totalExpenses: Decimal(1456),
             totalIncome: Decimal.zero,
-            netCashflow: Decimal(-1200),
+            netCashflow: Decimal(-1456),
             hasRecordedActualData: true,
             hasProjectedForecastData: false,
             requestedMetrics: [.expenses]
         )
         let badOutcome = AIResponseValidator.validateFinalAnswer(
-            rawText: "Your projected spending this month is ₹1,200.",
+            rawText: "Your projected spending this month is ₹1,456.",
             usedFinancialData: true,
-            verifiedNumbers: [1200],
+            verifiedNumbers: [1456],
             toolSummariesPresent: true,
             semanticFacts: recordedFacts
         )
         #expect(!badOutcome.passesStrictGrounding)
 
         let okOutcome = AIResponseValidator.validateFinalAnswer(
-            rawText: "Your actual recorded expenses this month total ₹1,200.",
+            rawText: "Your actual recorded expenses this month total ₹1,456.",
             usedFinancialData: true,
-            verifiedNumbers: [1200],
+            verifiedNumbers: [1456],
             toolSummariesPresent: true,
             semanticFacts: recordedFacts
         )
@@ -757,17 +757,17 @@ struct PocketTrackPhase7_1Tests {
 
     @Test func validatorRejectsOmittedNetCashflowWhenAllThreeFiguresRequested() {
         let facts = AISemanticGroundingFacts(
-            totalExpenses: Decimal(1200),
+            totalExpenses: Decimal(1456),
             totalIncome: Decimal(0),
-            netCashflow: Decimal(-1200),
+            netCashflow: Decimal(-1456),
             hasRecordedActualData: true,
             hasProjectedForecastData: false,
             requestedMetrics: [.income, .expenses, .netCashflow]
         )
         let incomplete = AIResponseValidator.validateFinalAnswer(
-            rawText: "Income is ₹0 and Expenses are ₹1,200.",
+            rawText: "Income is ₹0 and Expenses are ₹1,456.",
             usedFinancialData: true,
-            verifiedNumbers: [0, 1200, -1200],
+            verifiedNumbers: [0, 1456, -1456],
             toolSummariesPresent: true,
             semanticFacts: facts
         )
@@ -780,8 +780,8 @@ struct PocketTrackPhase7_1Tests {
             suppressedInvalidProse: true
         )
         #expect(deterministicFallback.contains("Total Income: ₹0"))
-        #expect(deterministicFallback.contains("Total Expenses: ₹1,200"))
-        #expect(deterministicFallback.contains("-₹1,200"))
+        #expect(deterministicFallback.contains("Total Expenses: ₹1,456"))
+        #expect(deterministicFallback.contains("-₹1,456"))
     }
 
     // MARK: - 16. Cancellation, Legacy Privacy Decode & Safe Interactive Default (P7.1-19..21)
@@ -1118,9 +1118,9 @@ extension PocketTrackPhase7_1Tests {
     private func phase74Ledger() throws -> ModelContainer {
         let container = try makeInMemoryContainer()
         let context = container.mainContext
-        try seedSyntheticSixCategoryFixture(in: context)
+        try seedObservationGMonthFixture(in: context)
         let categories = try context.fetch(FetchDescriptor<PocketTrack.Category>())
-        for (name, amount) in [("Groceries", 20), ("Shopping", 10)] {
+        for (name, amount) in [("Groceries", 10), ("Shopping", 5)] {
             let category = try #require(categories.first { $0.name == name })
             context.insert(Transaction(amount: Decimal(amount), type: .expense, paymentMethod: .cash,
                                        category: category, note: "Extra", date: .now))
@@ -1136,7 +1136,7 @@ extension PocketTrackPhase7_1Tests {
         defer { try? FileManager.default.removeItem(at: root) }
         let container = try phase74Ledger()
         let bad = #"<tool_call>{"name":"generate_chart","arguments":{"category":"Food & Dining","period":"all_time"}}</tool_call>"#
-        let engine = MockPhase71LLMEngine(scriptedOutputs: [bad, bad, "Expenses ₹400"])
+        let engine = MockPhase71LLMEngine(scriptedOutputs: [bad, bad, "Expenses ₹635"])
         let (manager, _) = try makeConfiguredManager(engine: engine, baseDir: root)
         let storage = AIChatStorageService(rootDirectoryURL: root.appendingPathComponent("Conversations"))
         var conversation = AIConversation(mode: .agent)
@@ -1146,7 +1146,7 @@ extension PocketTrackPhase7_1Tests {
                 isAppLocked: false, onStageChange: { _ in }, onStreamingText: { _ in })
         }
         let food = try await ask("Chart my Food & Dining spending this month")
-        #expect(food.assistantMessage.charts.first?.points.map(\.value) == [400])
+        #expect(food.assistantMessage.charts.first?.points.map(\.value) == [635])
         conversation.messages.append(food.assistantMessage)
         conversation.memory = food.updatedMemory
         let follow = try await ask("What about UPI?")
@@ -1162,11 +1162,11 @@ extension PocketTrackPhase7_1Tests {
             #expect(reply.toolCalls.count == 1)
             #expect(reply.charts.count == 1)
             let chart = try #require(reply.charts.first)
-            #expect(chart.points.map(\.value).sorted() == [60,100,150,220,300,400])
-            #expect(chart.points.reduce(Decimal.zero) { $0 + $1.value } == 1230)
+            #expect(chart.points.map(\.value).sorted() == [10,30,130,162,504,635])
+            #expect(chart.points.reduce(Decimal.zero) { $0 + $1.value } == 1471)
             #expect(chart.sourceResultID == reply.summaryCards.first?.sourceResultID)
-            #expect(reply.summaryCards.first?.metrics.prefix(3).map(\.valueText) == ["₹1,230","₹0","-₹1,230"])
-            #expect(reply.content.contains("₹1,230"))
+            #expect(reply.summaryCards.first?.metrics.prefix(3).map(\.valueText) == ["₹1,471","₹0","-₹1,471"])
+            #expect(reply.content.contains("₹1,471"))
             for point in chart.points {
                 #expect(reply.content.contains("\(point.label): \(INRFormatter.string(from: point.value))"))
             }
@@ -1187,13 +1187,13 @@ extension PocketTrackPhase7_1Tests {
             conversation: AIConversation(), context: context, referenceDate: now, list: false))
         let narrow = AIToolCallPayload(name: "query_financial_summary", arguments: [
             "category": .string("Food & Dining"), "transaction_type": .string("expense"),
-            "payment_method": .string("upi"), "min_amount": .string("20"), "keyword": .string("meal")])
+            "payment_method": .string("upi"), "min_amount": .string("50"), "keyword": .string("meal")])
         func read(_ query: AIToolCallPayload) -> AIToolExecutionOutput {
             AIToolRegistry.execute(call: query, in: context, privacy: .default, isAppLocked: false, referenceDate: now)
         }
         let wrong = read(narrow)
-        #expect(wrong.snapshotResult?.totalExpenses == 400)
-        #expect(read(intent.validated(narrow)).snapshotResult?.totalExpenses == 1230)
+        #expect(wrong.snapshotResult?.totalExpenses == 635)
+        #expect(read(intent.validated(narrow)).snapshotResult?.totalExpenses == 1471)
         let chart = intent.validated(AIToolCallPayload(name: "generate_chart", arguments: narrow.arguments))
         let output = AIToolRegistry.execute(call: chart, in: context, privacy: .default, isAppLocked: false,
             authoritativeSnapshot: wrong.snapshotResult, referenceDate: now)
@@ -1226,7 +1226,7 @@ extension PocketTrackPhase7_1Tests {
         let bad = #"<tool_call>{"name":"generate_chart","arguments":{"category":"Food & Dining","payment_method":"cash","period":"all_time"}}</tool_call>"#
         let engine = MockPhase71LLMEngine(scriptedOutputs: [
             #"<tool_call>{"name":"get_financial_overview","arguments":{}}</tool_call>"#,
-            bad, bad, "Personal income ₹0 and expenses ₹1,230. Net cashflow -₹1,230."
+            bad, bad, "Personal income ₹0 and expenses ₹1,471. Net cashflow -₹1,471."
         ])
         let (manager, _) = try makeConfiguredManager(engine: engine, baseDir: root)
         let turn = try await AIAgentController.runTurn(
@@ -1239,7 +1239,7 @@ extension PocketTrackPhase7_1Tests {
         #expect(reply.charts.count == 1)
         #expect(reply.charts.first?.points.count == 6)
         #expect(reply.summaryCards.first?.sourceResultID == reply.charts.first?.sourceResultID)
-        #expect(reply.content.contains("₹1,230"))
+        #expect(reply.content.contains("₹1,471"))
         #expect(await engine.requests.count > 0)
     }
 
@@ -1255,10 +1255,10 @@ extension PocketTrackPhase7_1Tests {
         let reply = filtered.answer { call in
             AIToolRegistry.execute(call: call, in: context, privacy: .default, isAppLocked: false, referenceDate: now)
         }
-        #expect(reply.summaryCards.first?.metrics.first?.valueText == "₹250")
-        let historical = try resolve("Summarize spending from 2025-11-01 to 2025-11-25")
-        #expect(historical.scope.startISO == "2025-11-01")
-        #expect(historical.scope.endISO == "2025-11-25")
+        #expect(reply.summaryCards.first?.metrics.first?.valueText == "₹235")
+        let historical = try resolve("Summarize spending from 2026-11-01 to 2026-11-25")
+        #expect(historical.scope.startISO == "2026-11-01")
+        #expect(historical.scope.endISO == "2026-11-25")
         #expect(historical.scope.minAmount == nil)
         let names = ["Health", "Entertainment", "Rent & Housing"]
         for category in try context.fetch(FetchDescriptor<PocketTrack.Category>()) where names.contains(category.name) {
@@ -1279,7 +1279,7 @@ extension PocketTrackPhase7_1Tests {
         }
         let extra = try #require(expanded.charts.first)
         #expect(extra.points.count > 9)
-        #expect(extra.points.reduce(Decimal.zero) { $0 + $1.value } == 1233)
+        #expect(extra.points.reduce(Decimal.zero) { $0 + $1.value } == 1474)
     }
 }
 
@@ -1290,10 +1290,10 @@ extension PocketTrackPhase7_1Tests {
         defer { try? FileManager.default.removeItem(at: root) }
         let container = try makeInMemoryContainer()
         let db = container.mainContext
-        let now = try #require(FinancialQueryService.parseISODate("2025-12-15"))
+        let now = try #require(FinancialQueryService.parseISODate("2026-12-15"))
         let categories = try db.fetch(FetchDescriptor<PocketTrack.Category>())
         for (day, name, amount) in [(11,"Food",50),(12,"Food",110),(13,"Groceries",180),(14,"Food",70),(15,"Food",500)] {
-            let date = try #require(FinancialQueryService.parseISODate("2025-12-\(day)"))
+            let date = try #require(FinancialQueryService.parseISODate("2026-12-\(day)"))
             let category = try #require(categories.first { $0.name.hasPrefix(name) })
             db.insert(Transaction(amount: Decimal(amount), type: .expense, paymentMethod: .upi, category: category, note: "", date: date))
         }
@@ -1313,7 +1313,7 @@ extension PocketTrackPhase7_1Tests {
             return turn.assistantMessage
         }
         let initial = try await ask("Help me plan my spending next month")
-        #expect(initial.monthlyRequest?.monthISO == "2026-01")
+        #expect(initial.monthlyRequest?.monthISO == "2027-01")
         #expect(initial.monthlyRequest?.assumptions.assumedMonthlyIncome == nil)
         let allowance = try await ask("My father gives me a monthly budget around 3000, so plan the budget")
         #expect(allowance.monthlyRequest?.assumptions.assumedMonthlyIncome == 3000)
@@ -1325,23 +1325,23 @@ extension PocketTrackPhase7_1Tests {
         #expect(plan.monthlyRequest?.assumptions.additionalMonthlyExpense == nil)
         #expect(plan.monthlyRequest?.assumptions.currentSavingsAvailable == nil)
         #expect(plan.monthlyAllocations?.reduce(Decimal.zero) { $0 + $1.amount } == 2500)
-        #expect(response.content.contains("January 2026"))
+        #expect(response.content.contains("January 2027"))
         #expect(try db.fetchCount(FetchDescriptor<Budget>()) == 0)
         #expect(try db.fetchCount(FetchDescriptor<Transaction>()) == 5)
         let food = try await ask("How much did I spend on food over the previous three days?")
         let scope = try #require(food.verifiedScope)
-        #expect(scope.startISO == "2025-12-12" && scope.endISO == "2025-12-14")
+        #expect(scope.startISO == "2026-12-12" && scope.endISO == "2026-12-14")
         #expect(scope.categoryFilter == "Food & Dining" && scope.categoryID != nil)
         #expect(food.content.contains("₹180") && !food.content.contains("Income"))
         let month = try FinancialQueryService.queryFinancialSummary(in: db, referenceDate: now)
         #expect(!AIResponseValidator.consistent(month, with: scope))
         let count = try await ask("How many UPI food transactions in the last 3 days including today?")
         #expect(count.content.contains("2 matching transactions"))
-        #expect(count.verifiedScope?.startISO == "2025-12-13")
+        #expect(count.verifiedScope?.startISO == "2026-12-13")
         let zero = try await ask("How much did I spend on food in the previous two months?")
         #expect(zero.content.contains("₹0"))
-        #expect(zero.verifiedScope?.startISO == "2025-10-01")
-        #expect(zero.verifiedScope?.endISO == "2025-11-30")
+        #expect(zero.verifiedScope?.startISO == "2026-10-01")
+        #expect(zero.verifiedScope?.endISO == "2026-11-30")
         #expect(await engine.requests.isEmpty)
         storage.updatePrivacySettings(AIPrivacySettings(allowFinancialDataAccess: false))
         let denied = try await ask("Plan my next month spending")
@@ -1359,10 +1359,10 @@ extension PocketTrackPhase7_1Tests {
         #expect(goal.toolRecord.succeeded && goal.planGoal?.baselineMonthlyExpense == 0)
         #expect(!execute("prepare_transaction_draft", ["amount":.number(0), "type":.string("expense")]).toolRecord.succeeded)
         #expect(!execute("build_financial_plan", ["target_amount":.number(0)]).toolRecord.succeeded)
-        let invalid: [String:AnyCodableValue] = ["period":.string("3 days"),"month_yyyy_mm":.string("2025-12"),"start_iso":.string("2025-12-14T00:00:00Z")]
+        let invalid: [String:AnyCodableValue] = ["period":.string("3 days"),"month_yyyy_mm":.string("2026-12"),"start_iso":.string("2026-12-14T00:00:00Z")]
         #expect(!execute("query_financial_summary", invalid).toolRecord.succeeded)
         #expect(!execute("generate_chart", invalid).toolRecord.succeeded)
-        #expect(!execute("query_financial_summary", ["period":.string("custom"),"start_iso":.string("2025-12-15"),"end_iso":.string("2025-12-12")]).toolRecord.succeeded)
+        #expect(!execute("query_financial_summary", ["period":.string("custom"),"start_iso":.string("2026-12-15"),"end_iso":.string("2026-12-12")]).toolRecord.succeeded)
     }
 }
 
@@ -1396,7 +1396,7 @@ extension PocketTrackPhase7_1Tests {
 
     @Test func phase75DirectoryReadsAndCalendarBoundaries() throws {
         let container = try makeInMemoryContainer()
-        let now = try #require(FinancialQueryService.parseISODate("2025-12-15"))
+        let now = try #require(FinancialQueryService.parseISODate("2026-12-15"))
         for question in ["How many active categories do I have?", "Show my friend balances", "Show my budgets this month"] {
             let lookup = try #require(AIRecordRead.resolve(question, now: now))
             let output = AIToolRegistry.execute(call: lookup.query, in: container.mainContext, privacy: .default, isAppLocked: false, referenceDate: now)

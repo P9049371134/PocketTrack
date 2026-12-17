@@ -1,0 +1,49 @@
+name: Offline AI Response Issue
+description: Report routing, tool-calling, memory/thermal, or model response issues using synthetic financial data only.
+title: "[Offline AI]: "
+labels: ["ai"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy Warning:** NEVER upload real chat exports (`PocketTrack-Chat-*.json`), `.gguf` weights, or personal financial prompts/amounts. Describe or reproduce only with synthetic numbers.
+  - type: input
+    id: versions
+    attributes:
+      label: Device Model, iOS, Xcode & App Version
+      placeholder: "e.g., iPhone 15 Plus (6 GB), iOS 27.2, Xcode 27.2, v3.0 (3)"
+    validations:
+      required: true
+  - type: input
+    id: model_config
+    attributes:
+      label: Model, Quantization & Context Profile
+      placeholder: "e.g., Qwen3.5-2B-Q4_K_M, Balanced 8K, Q8_0 KV, Metal"
+    validations:
+      required: true
+  - type: textarea
+    id: synthetic_prompt
+    attributes:
+      label: Synthetic Prompt & Setup
+      description: Describe the question asked and synthetic sample records tested.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Tool / Financial Result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior / Sanitized Summary
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy Confirmation
+      options:
+        - label: I confirm this report uses synthetic examples only and excludes real transactions, personal chat exports, and sensitive logs.
+          required: true

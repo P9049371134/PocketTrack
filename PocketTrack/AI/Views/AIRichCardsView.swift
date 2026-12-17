@@ -10,6 +10,7 @@
 import SwiftUI
 
 struct AIFinancialSummaryCardView: View {
+    @AppStorage("pockettrack_privacy_masked") private var isPrivacyMasked = false
     let card: AIFinancialSummaryCardData
 
     var body: some View {
@@ -33,12 +34,13 @@ struct AIFinancialSummaryCardView: View {
                             Text(item.label)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Text(item.valueText)
+                            Text(isPrivacyMasked ? "••••" : item.valueText)
                                 .font(.subheadline.weight(.bold))
                                 .monospacedDigit()
-                                .foregroundStyle(color(for: item.tone))
+                                .foregroundStyle(isPrivacyMasked ? AppTheme.textSecondary : color(for: item.tone))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
+                                .accessibilityLabel(isPrivacyMasked ? "\(item.label) hidden" : "\(item.label) \(item.valueText)")
                         }
                     }
                 }
@@ -63,6 +65,7 @@ struct AIFinancialSummaryCardView: View {
 }
 
 struct AIPlanningCardView: View {
+    @AppStorage("pockettrack_privacy_masked") private var isPrivacyMasked = false
     let plan: AIPlanGoal
     let isSaved: Bool
     let onSavePlan: () -> Void
@@ -77,7 +80,13 @@ struct AIPlanningCardView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(plan.title)
                             .font(.subheadline.weight(.bold))
-                        Text(plan.monthlyRequest != nil ? "Spending limit \(INRFormatter.string(from: plan.targetAmount)) • 1 month" : "Target \(INRFormatter.string(from: plan.targetAmount)) • \(plan.horizonMonths) months")
+                        Text(
+                            isPrivacyMasked
+                                ? "Amounts hidden in Privacy Mode"
+                                : (plan.monthlyRequest != nil
+                                    ? "Spending limit \(INRFormatter.string(from: plan.targetAmount)) • 1 month"
+                                    : "Target \(INRFormatter.string(from: plan.targetAmount)) • \(plan.horizonMonths) months")
+                        )
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -94,9 +103,9 @@ struct AIPlanningCardView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     HStack(spacing: 12) {
-                        baselinePill(label: "Essential/mo", value: INRFormatter.string(from: plan.essentialMonthlyEstimate))
-                        baselinePill(label: "Discretionary/mo", value: INRFormatter.string(from: plan.discretionaryMonthlyEstimate))
-                        baselinePill(label: "Unclassified/mo", value: INRFormatter.string(from: plan.unclassifiedMonthlyEstimate))
+                        baselinePill(label: "Essential/mo", value: isPrivacyMasked ? "••••" : INRFormatter.string(from: plan.essentialMonthlyEstimate))
+                        baselinePill(label: "Discretionary/mo", value: isPrivacyMasked ? "••••" : INRFormatter.string(from: plan.discretionaryMonthlyEstimate))
+                        baselinePill(label: "Unclassified/mo", value: isPrivacyMasked ? "••••" : INRFormatter.string(from: plan.unclassifiedMonthlyEstimate))
                     }
                 }
 
@@ -193,6 +202,8 @@ struct AIActionConfirmationCardView: View {
     let onConfirm: () -> Void
     let onDismiss: () -> Void
 
+    @State private var isConfirming = false
+
     private var isDestructive: Bool {
         if case .deleteTransaction = draft.payload { return true }
         return false
@@ -225,11 +236,17 @@ struct AIActionConfirmationCardView: View {
                         Button("Dismiss", role: .cancel, action: onDismiss)
                             .buttonStyle(.bordered)
                             .frame(maxWidth: .infinity)
+                            .disabled(isConfirming)
 
-                        Button(isDestructive ? "Confirm Delete" : "Confirm & Save", role: isDestructive ? .destructive : nil, action: onConfirm)
-                            .buttonStyle(.borderedProminent)
-                            .tint(isDestructive ? AppTheme.negative : AppTheme.brandEmerald)
-                            .frame(maxWidth: .infinity)
+                        Button(isDestructive ? "Confirm Delete" : "Confirm & Save", role: isDestructive ? .destructive : nil) {
+                            guard !isConfirming else { return }
+                            isConfirming = true
+                            onConfirm()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(isDestructive ? AppTheme.negative : AppTheme.brandEmerald)
+                        .frame(maxWidth: .infinity)
+                        .disabled(isConfirming)
                     }
                 case .confirmed:
                     Label("Confirmed & saved to PocketTrack", systemImage: "checkmark.circle.fill")
@@ -250,6 +267,8 @@ struct AIActionConfirmationCardView: View {
 }
 
 struct AITransactionListCardView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("pockettrack_privacy_masked") private var isPrivacyMasked = false
     let card: AITransactionListCardData
 
     @State private var isExpanded = false
@@ -282,8 +301,8 @@ struct AITransactionListCardView: View {
                 }
 
                 HStack(spacing: 12) {
-                    summaryChip(label: "Expenses", value: card.totalExpensesFormatted, tone: AppTheme.negative)
-                    summaryChip(label: "Income", value: card.totalIncomeFormatted, tone: AppTheme.positive)
+                    summaryChip(label: "Expenses", value: isPrivacyMasked ? "••••" : card.totalExpensesFormatted, tone: AppTheme.negative)
+                    summaryChip(label: "Income", value: isPrivacyMasked ? "••••" : card.totalIncomeFormatted, tone: AppTheme.positive)
                 }
 
                 if card.items.isEmpty {
@@ -304,10 +323,11 @@ struct AITransactionListCardView: View {
                                             .lineLimit(2)
                                     }
                                     Spacer()
-                                    Text(item.type == "income" ? "+\(item.amountFormatted)" : item.amountFormatted)
+                                    Text(isPrivacyMasked ? "••••" : (item.type == "income" ? "+\(item.amountFormatted)" : item.amountFormatted))
                                         .font(.caption.weight(.semibold))
                                         .monospacedDigit()
-                                        .foregroundStyle(item.type == "income" ? AppTheme.positive : .primary)
+                                        .foregroundStyle(isPrivacyMasked ? AppTheme.textSecondary : (item.type == "income" ? AppTheme.positive : .primary))
+                                        .accessibilityLabel(isPrivacyMasked ? "Amount hidden" : item.amountFormatted)
                                 }
                                 if item.id != visibleItems.last?.id {
                                     Divider()
@@ -319,7 +339,7 @@ struct AITransactionListCardView: View {
 
                     if card.items.count > 8 {
                         Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
                                 isExpanded.toggle()
                             }
                         } label: {

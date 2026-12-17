@@ -2,79 +2,210 @@
 //  ReportsView.swift
 //  PocketTrack
 //
+//  Emerald Intelligence Stage C Financial Insights experience:
+//  1. Financial Insights header (with Privacy Mode & Budgets entry)
+//  2. Compact period selector (Day / Week / Month / Custom + steppers)
+//  3. Interactive Category Spending Ring (SectorMark)
+//  4. Income, Expenses & Net Recorded Cashflow + Equivalent Period Comparison
+//  5. Daily & Cumulative Spending interactive charts
+//  6. Signature Spending Rhythm monthly calendar heatmap
+//  7. Weekly Spending breakdown with explicit partial-period labels
+//  8. Payment Habits (UPI & Cash)
+//  9. Budget Performance
+//  10. Deterministic Spending Behaviour Insights
+//  11. Contextual Explore with Intelligence prompts
+//
 
 import SwiftData
 import SwiftUI
 
 struct ReportsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.modelContext) private var modelContext
+
     @Query(sort: \Transaction.date, order: .reverse) private var transactions: [Transaction]
-    @Query(sort: \Friend.name) private var friends: [Friend]
     @Query(sort: \Budget.createdAt) private var budgets: [Budget]
 
-    @State private var viewModel = ReportsViewModel()
-    @State private var budgetViewModel = BudgetViewModel()
     @Bindable private var deepLinkRouter = DeepLinkRouter.shared
+    @AppStorage("pockettrack_privacy_masked") private var isPrivacyMasked = false
+
+    @State private var viewModel = ReportsViewModel()
     @State private var isShowingBudgetsFromDeepLink = false
-    @ScaledMetric(relativeTo: .largeTitle) private var netSavingsSize: CGFloat = 30
+    @State private var hapticPeriodTrigger = 0
+
+    private let periodOptions: [ReportPeriodKind] = [.daily, .weekly, .monthly, .custom]
 
     var body: some View {
-        let range = viewModel.currentRange()
-        let summary = viewModel.reportSummary(from: transactions)
-        let categories = viewModel.categoryBreakdown(from: transactions)
-        let comparisonBuckets = viewModel.comparisonBuckets(from: transactions)
-        let friendSummary = viewModel.friendSummary(from: friends)
-        let currentOverallBudget = budgetViewModel.overallEvaluation(from: budgets, transactions: transactions)
-        let activeBudgetAlerts = budgetViewModel.activeAlerts(from: budgets, transactions: transactions)
+        let now = Date.now
+        let calendar = Calendar.current
+
+        // Single-pass derived datasets reused across all Reports visualizations.
+        let snapshot = viewModel.analyticsSnapshot(
+            from: transactions,
+            referenceNow: now,
+            calendar: calendar
+        )
+        let rhythmSnapshot = viewModel.spendingRhythmSnapshot(
+            from: transactions,
+            referenceNow: now,
+            calendar: calendar
+        )
+        let budgetAnchor = viewModel.selectedPeriod == .monthly ? viewModel.anchorDate : now
+        let budgetEvaluations = BudgetService.budgets(in: budgetAnchor, from: budgets, calendar: calendar)
+            .map { BudgetService.evaluate($0, transactions: transactions, calendar: calendar) }
+        let comparisonBuckets = viewModel.comparisonBuckets(from: transactions, calendar: calendar)
+
+        let selectedCategoryName = snapshot.categories
+            .first(where: { $0.id == viewModel.selectedCategoryID })?.name
+
+        let canMoveNextRhythmMonth = !calendar.isDate(viewModel.rhythmMonthAnchor, equalTo: now, toGranularity: .month)
+            && viewModel.rhythmMonthAnchor < now
 
         NavigationStack {
             ScrollView {
-                VStack(spacing: AppTheme.sectionSpacing) {
-                    periodSelectorCard(range: range)
-                    budgetShortcutCard(overall: currentOverallBudget, alerts: activeBudgetAlerts)
+                VStack(alignment: .leading, spacing: AppTheme.Spacing.xl) {
+                    // 1 & 2. Compact editorial period controls
+                    periodSelectorSection(range: snapshot.range, referenceNow: now, calendar: calendar)
 
-                    if summary.transactionCount == 0 && friends.isEmpty {
-                        ContentUnavailableView(
-                            "No Personal Transactions in Period",
-                            systemImage: "chart.pie",
-                            description: Text("No personal income or expenses recorded for \(range.title).")
+                    // 3. Signature Interactive Spending Ring
+                    ReportsSpendingRingView(
+                        categories: snapshot.categories,
+                        totalExpenses: snapshot.summary.totalExpenses,
+                        range: snapshot.range,
+                        isPrivacyMasked: isPrivacyMasked,
+                        selectedCategoryID: $viewModel.selectedCategoryID
+                    )
+
+                    sectionHairline
+
+                    // 4. Income, Expenses & Net Recorded Cashflow + Equivalent Comparison
+                    ReportsCashflowSection(
+                        summary: snapshot.summary,
+                        comparison: snapshot.periodComparison,
+                        comparisonBuckets: comparisonBuckets,
+                        comparisonGranularity: viewModel.comparisonGranularity,
+                        isPrivacyMasked: isPrivacyMasked
+                    )
+
+                    sectionHairline
+
+                    // 5. Daily & Cumulative Spending Interactive Charts
+                    ReportsDailyCumulativeSection(
+                        dailySeries: snapshot.dailySeries,
+                        rangeTitle: snapshot.range.title,
+                        isPrivacyMasked: isPrivacyMasked
+                    )
+
+                    sectionHairline
+
+                    // 6. Signature Spending Rhythm Monthly Calendar Heatmap
+                    SpendingRhythmCalendarView(
+                        snapshot: rhythmSnapshot,
+                        isPrivacyMasked: isPrivacyMasked,
+                        onPreviousMonth: {
+                            viewModel.moveRhythmMonth(by: -1, calendar: calendar)
+                        },
+                        onNextMonth: {
+                            viewModel.moveRhythmMonth(by: 1, calendar: calendar)
+                        },
+                        canMoveNextMonth: canMoveNextRhythmMonth
+                    )
+
+                    sectionHairline
+
+                    // 7. Weekly Spending Analysis
+                    ReportsWeeklySpendingSection(
+                        weeklyBuckets: snapshot.weeklyBuckets,
+                        isPrivacyMasked: isPrivacyMasked
+                    )
+
+                    sectionHairline
+
+                    // 8. Payment Habits
+                    ReportsPaymentHabitsSection(
+                        habits: snapshot.paymentHabits,
+                        isPrivacyMasked: isPrivacyMasked
+                    )
+
+                    sectionHairline
+
+                    // 9. Budget Performance
+                    ReportsBudgetPerformanceSection(
+                        evaluations: budgetEvaluations,
+                        monthAnchor: budgetAnchor,
+                        isPrivacyMasked: isPrivacyMasked
+                    )
+
+                    sectionHairline
+
+                    // 10. Deterministic Spending Behaviour Insights
+                    ReportsInsightsSection(
+                        insights: snapshot.insights,
+                        budgetEvaluations: budgetEvaluations,
+                        isPrivacyMasked: isPrivacyMasked
+                    )
+
+                    sectionHairline
+
+                    // 11. Explore with Intelligence
+                    ReportsExploreIntelligenceSection(
+                        range: snapshot.range,
+                        selectedCategoryName: selectedCategoryName,
+                        isPrivacyMasked: isPrivacyMasked
+                    ) { prompt in
+                        deepLinkRouter.openAIWithReportsContext(
+                            prompt: prompt,
+                            periodTitle: snapshot.range.title,
+                            startDate: snapshot.range.start,
+                            endDate: snapshot.range.displayEnd,
+                            selectedCategoryName: isPrivacyMasked ? nil : selectedCategoryName
                         )
-                        .padding(.vertical, 24)
-                    } else {
-                        dashboardMetricsCard(summary: summary, range: range)
-                        CategoryChartCard(
-                            items: categories,
-                            totalExpenses: summary.totalExpenses,
-                            range: range
-                        )
-                        IncomeExpenseChartCard(
-                            granularity: $viewModel.comparisonGranularity,
-                            buckets: comparisonBuckets,
-                            summary: summary
-                        )
-                        PaymentMethodChartCard(summary: summary)
-                        friendLedgerCard(friendSummary)
                     }
+
+                    Text("Personal financial insights strictly separate personal cashflow from Friend Ledger receivables and repayments.")
+                        .font(.caption2)
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, AppTheme.Spacing.xs)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .animation(AppMotion.snappy(reduceMotion), value: viewModel.selectedPeriod)
-                .animation(AppMotion.smooth(reduceMotion, duration: 0.24), value: summary.transactionCount)
+                .padding(.horizontal, AppTheme.Spacing.gutter)
+                .padding(.top, AppTheme.Spacing.xs)
+                .padding(.bottom, AppTheme.Spacing.md)
+                .animation(AppMotion.smooth(reduceMotion, duration: 0.25), value: viewModel.selectedPeriod)
+                .animation(AppMotion.smooth(reduceMotion, duration: 0.25), value: viewModel.anchorDate)
+                .animation(AppMotion.snappy(reduceMotion), value: isPrivacyMasked)
             }
-            .background(AppTheme.screenBackground)
-            .navigationTitle("Reports")
+            .tracksOrbScrollMotion()
+            .emeraldOrbScrollClearance(dynamicTypeSize.isAccessibilitySize ? 104 : 88)
+            .background(EmeraldFlowBackdrop())
+            .navigationTitle("Financial Insights")
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    NavigationLink {
-                        BudgetView()
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
+                            isPrivacyMasked.toggle()
+                        }
                     } label: {
-                        Label("Budgets", systemImage: "wallet.bifold")
+                        Label(
+                            isPrivacyMasked ? "Show Amounts" : "Hide Amounts",
+                            systemImage: isPrivacyMasked ? "eye.slash" : "eye"
+                        )
                     }
+                    .accessibilityLabel(isPrivacyMasked ? "Show report amounts" : "Hide report amounts")
+
+                    NavigationLink {
+                        BudgetView(initialMonth: budgetAnchor)
+                    } label: {
+                        Label("Budgets", systemImage: "target")
+                    }
+                    .accessibilityLabel("Manage monthly budgets")
                 }
             }
             .navigationDestination(isPresented: $isShowingBudgetsFromDeepLink) {
-                BudgetView()
+                BudgetView(initialMonth: budgetAnchor)
             }
             .onAppear {
                 if deepLinkRouter.shouldOpenBudgetsFromReports {
@@ -82,8 +213,8 @@ struct ReportsView: View {
                     isShowingBudgetsFromDeepLink = true
                 }
             }
-            .onChange(of: deepLinkRouter.shouldOpenBudgetsFromReports) { _, shouldOpen in
-                if shouldOpen {
+            .onChange(of: deepLinkRouter.shouldOpenBudgetsFromReports) { _, newValue in
+                if newValue {
                     deepLinkRouter.shouldOpenBudgetsFromReports = false
                     isShowingBudgetsFromDeepLink = true
                 }
@@ -104,211 +235,133 @@ struct ReportsView: View {
                     )
                 }
             }
-        }
-    }
-
-    private func periodSelectorCard(range: DateRangeWindow) -> some View {
-        SummaryCardView {
-            VStack(spacing: 12) {
-                Picker("Period", selection: $viewModel.selectedPeriod) {
-                    ForEach(ReportPeriodKind.allCases) { period in
-                        Text(period.displayName).tag(period)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                if viewModel.selectedPeriod == .custom {
-                    VStack(spacing: 8) {
-                        DatePicker("From", selection: $viewModel.customStartDate, displayedComponents: .date)
-                            .font(.subheadline)
-                        DatePicker("To", selection: $viewModel.customEndDate, displayedComponents: .date)
-                            .font(.subheadline)
-                    }
-                } else {
-                    HStack {
-                        Button {
-                            performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
-                                viewModel.movePeriod(by: -1)
-                            }
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Previous period")
-
-                        Spacer()
-
-                        Button {
-                            performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
-                                viewModel.resetToCurrentPeriod()
-                            }
-                        } label: {
-                            Text(range.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .frame(minHeight: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Period: \(range.title)")
-                        .accessibilityHint("Double-tap to jump back to current period")
-
-                        Spacer()
-
-                        Button {
-                            performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
-                                viewModel.movePeriod(by: 1)
-                            }
-                        } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Next period")
-                    }
-                }
+            .sensoryFeedback(.selection, trigger: hapticPeriodTrigger) { _, _ in
+                AppAppearanceSettings.shared.hapticsEnabled
             }
         }
     }
 
-    private func budgetShortcutCard(overall: BudgetEvaluation?, alerts: [BudgetEvaluation]) -> some View {
-        NavigationLink {
-            BudgetView()
-        } label: {
-            SummaryCardView {
-                HStack(spacing: 12) {
-                    Image(systemName: alerts.isEmpty ? "wallet.bifold.fill" : "exclamationmark.triangle.fill")
-                        .font(.title3)
-                        .foregroundStyle(alerts.isEmpty ? AppTheme.brandEmerald : (alerts.contains { $0.alertState == .exceeded100 } ? AppTheme.negative : AppTheme.warning))
+    // MARK: - Period Selector
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Monthly Budgets")
+    private func periodSelectorSection(
+        range: DateRangeWindow,
+        referenceNow: Date,
+        calendar: Calendar
+    ) -> some View {
+        let isViewingCurrentPeriod = viewModel.selectedPeriod != .custom && range.contains(referenceNow)
+
+        return VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
+            Picker("Reporting period", selection: $viewModel.selectedPeriod) {
+                ForEach(periodOptions, id: \.self) { period in
+                    Text(shortTitle(for: period)).tag(period)
+                }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: viewModel.selectedPeriod) { _, _ in
+                viewModel.selectedCategoryID = nil
+                hapticPeriodTrigger += 1
+            }
+
+            if viewModel.selectedPeriod == .custom {
+                VStack(spacing: AppTheme.Spacing.sm) {
+                    DatePicker(
+                        "From",
+                        selection: $viewModel.customStartDate,
+                        displayedComponents: .date
+                    )
+                    .font(AppTheme.Typography.rowTitle)
+
+                    Divider()
+                        .overlay(AppTheme.separator.opacity(0.6))
+
+                    DatePicker(
+                        "To",
+                        selection: $viewModel.customEndDate,
+                        in: viewModel.customStartDate...,
+                        displayedComponents: .date
+                    )
+                    .font(AppTheme.Typography.rowTitle)
+                }
+                .padding(AppTheme.Spacing.md)
+                .background(
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.group, style: .continuous)
+                        .fill(AppTheme.surface)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: AppTheme.Radius.group, style: .continuous)
+                        .strokeBorder(AppTheme.separator.opacity(0.65), lineWidth: 0.6)
+                )
+            } else {
+                HStack(spacing: AppTheme.Spacing.sm) {
+                    Button {
+                        performMotion(reduceMotion, animation: AppMotion.smooth(reduceMotion)) {
+                            viewModel.movePeriod(by: -1, calendar: calendar)
+                            viewModel.selectedCategoryID = nil
+                        }
+                        hapticPeriodTrigger += 1
+                    } label: {
+                        Image(systemName: "chevron.left")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(AppTheme.textPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(AppTheme.secondarySurface.opacity(0.75)))
+                    }
+                    .buttonStyle(TactileButtonStyle())
+                    .accessibilityLabel("Previous \(shortTitle(for: viewModel.selectedPeriod).lowercased())")
 
-                        if let topAlert = alerts.first {
-                            Text("\(topAlert.title): \(LedgerCalculator.formattedPercentage(topAlert.usagePercentage)) used")
-                                .font(.caption)
-                                .foregroundStyle(topAlert.alertState == .exceeded100 ? AppTheme.negative : AppTheme.warning)
-                        } else if let overall {
-                            Text("\(INRFormatter.string(from: overall.spent)) of \(INRFormatter.string(from: overall.limit)) spent (\(LedgerCalculator.formattedPercentage(overall.usagePercentage)))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("Set overall and category spending limits")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                    VStack(spacing: 2) {
+                        Text(range.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppTheme.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+
+                        if !isViewingCurrentPeriod {
+                            Button("Jump to current") {
+                                performMotion(reduceMotion, animation: AppMotion.snappy(reduceMotion)) {
+                                    viewModel.resetToCurrentPeriod()
+                                    viewModel.selectedCategoryID = nil
+                                }
+                                hapticPeriodTrigger += 1
+                            }
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(AppTheme.brandEmerald)
                         }
                     }
+                    .frame(maxWidth: .infinity)
 
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-        }
-        .buttonStyle(TactileButtonStyle(pressedScale: 0.99))
-    }
-
-    private func dashboardMetricsCard(summary: PeriodReportSummary, range: DateRangeWindow) -> some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("Financial Summary")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text("\(summary.transactionCount) \(summary.transactionCount == 1 ? "tx" : "txs")")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Net Savings")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    AmountText(
-                        amount: summary.netSavings,
-                        signed: summary.netSavings != .zero,
-                        font: .system(size: netSavingsSize, weight: .bold, design: .rounded)
-                    )
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                }
-
-                Divider()
-
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Total Income")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        AmountText(
-                            amount: summary.totalIncome,
-                            colorOverride: summary.totalIncome > .zero ? AppTheme.positive : AppTheme.neutral,
-                            font: .subheadline.weight(.semibold)
-                        )
+                    Button {
+                        performMotion(reduceMotion, animation: AppMotion.smooth(reduceMotion)) {
+                            viewModel.movePeriod(by: 1, calendar: calendar)
+                            viewModel.selectedCategoryID = nil
+                        }
+                        hapticPeriodTrigger += 1
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppTheme.textPrimary)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(AppTheme.secondarySurface.opacity(0.75)))
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Personal Expenses")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        AmountText(
-                            amount: summary.totalExpenses > .zero ? -summary.totalExpenses : .zero,
-                            colorOverride: summary.totalExpenses > .zero ? AppTheme.negative : AppTheme.neutral,
-                            font: .subheadline.weight(.semibold)
-                        )
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                Divider()
-
-                HStack {
-                    Text("Average Daily Spending (\(range.dayCount) \(range.dayCount == 1 ? "day" : "days"))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    AmountText(
-                        amount: summary.averageDailySpending,
-                        colorOverride: .primary,
-                        font: .subheadline.weight(.semibold)
-                    )
+                    .buttonStyle(TactileButtonStyle())
+                    .accessibilityLabel("Next \(shortTitle(for: viewModel.selectedPeriod).lowercased())")
                 }
             }
         }
     }
 
-    private func friendLedgerCard(_ friendSummary: FriendLedgerSummary) -> some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Friends Ledger (Excluded from Personal Reports)")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-
-                HStack {
-                    Text("Net Friend Balance")
-                        .font(.subheadline)
-                    Spacer()
-                    AmountText(
-                        amount: friendSummary.netBalance,
-                        signed: friendSummary.netBalance != .zero,
-                        font: .subheadline.weight(.semibold)
-                    )
-                }
-            }
+    private func shortTitle(for period: ReportPeriodKind) -> String {
+        switch period {
+        case .daily: return "Day"
+        case .weekly: return "Week"
+        case .monthly: return "Month"
+        case .custom: return "Custom"
         }
+    }
+
+    private var sectionHairline: some View {
+        Divider()
+            .overlay(AppTheme.separator.opacity(0.65))
     }
 }
 

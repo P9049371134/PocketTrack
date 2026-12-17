@@ -67,7 +67,7 @@ struct ReceiptScannerView: View {
                     scannerLandingBody
                 }
             }
-            .background(AppTheme.screenBackground)
+            .background(EmeraldFlowBackdrop())
             .navigationTitle("Scan Receipt")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -357,7 +357,7 @@ struct ReceiptScannerView: View {
                             .background(
                                 Capsule().fill(isSelected ? AppTheme.brandEmerald : AppTheme.controlBackground)
                             )
-                            .foregroundStyle(isSelected ? .white : .primary)
+                            .foregroundStyle(isSelected ? AppTheme.onBrandEmerald : .primary)
                     }
                     .buttonStyle(TactileButtonStyle())
                 }

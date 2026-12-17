@@ -34,6 +34,7 @@ final class FriendFormViewModel {
     var photoErrorMessage: String?
     var saveErrorMessage: String?
     private(set) var isSaving = false
+    private(set) var hasSaved = false
     private var hasAttemptedSave = false
 
     var isEditing: Bool {
@@ -106,7 +107,7 @@ final class FriendFormViewModel {
     }
 
     func save(in modelContext: ModelContext) -> Bool {
-        guard !isSaving else { return false }
+        guard !isSaving, !hasSaved else { return false }
         hasAttemptedSave = true
         saveErrorMessage = nil
         photoErrorMessage = nil
@@ -148,6 +149,7 @@ final class FriendFormViewModel {
 
             do {
                 try persistenceOperations.save(modelContext)
+                hasSaved = true
                 if (newlyWrittenFilename != nil || didRemovePhoto), let oldFilename, oldFilename != targetFilename {
                     attachmentStorage.deleteFileIfUnreferenced(
                         oldFilename,
@@ -180,6 +182,7 @@ final class FriendFormViewModel {
 
             do {
                 try persistenceOperations.save(modelContext)
+                hasSaved = true
                 return true
             } catch {
                 PersistenceRecovery.discardPendingInsert(newFriend, from: modelContext)

@@ -44,6 +44,19 @@ nonisolated struct AISemanticGroundingFacts: Equatable, Sendable {
     let requestedMetrics: [AIRequestedMetric]
     let friendOwedToUser: Decimal?
     let friendUserOwes: Decimal?
+    let isCategoryInventoryOnly: Bool
+    let isFilteredSubset: Bool
+    let filteredCategoryName: String?
+    let filteredPaymentMethod: String?
+    let filteredMerchantKeyword: String?
+    let transactionTypeFilter: String?
+    let periodStartISO: String?
+    let periodEndISO: String?
+    let periodLabel: String?
+    let largestExpenseAmount: Decimal?
+    let smallestExpenseAmount: Decimal?
+    let averageExpenseAmount: Decimal?
+    let medianExpenseAmount: Decimal?
 
     init(
         totalExpenses: Decimal? = nil,
@@ -57,7 +70,20 @@ nonisolated struct AISemanticGroundingFacts: Equatable, Sendable {
         hasProjectedForecastData: Bool = false,
         requestedMetrics: [AIRequestedMetric] = [],
         friendOwedToUser: Decimal? = nil,
-        friendUserOwes: Decimal? = nil
+        friendUserOwes: Decimal? = nil,
+        isCategoryInventoryOnly: Bool = false,
+        isFilteredSubset: Bool = false,
+        filteredCategoryName: String? = nil,
+        filteredPaymentMethod: String? = nil,
+        filteredMerchantKeyword: String? = nil,
+        transactionTypeFilter: String? = nil,
+        periodStartISO: String? = nil,
+        periodEndISO: String? = nil,
+        periodLabel: String? = nil,
+        largestExpenseAmount: Decimal? = nil,
+        smallestExpenseAmount: Decimal? = nil,
+        averageExpenseAmount: Decimal? = nil,
+        medianExpenseAmount: Decimal? = nil
     ) {
         self.totalExpenses = totalExpenses
         self.totalIncome = totalIncome
@@ -71,6 +97,19 @@ nonisolated struct AISemanticGroundingFacts: Equatable, Sendable {
         self.requestedMetrics = requestedMetrics
         self.friendOwedToUser = friendOwedToUser
         self.friendUserOwes = friendUserOwes
+        self.isCategoryInventoryOnly = isCategoryInventoryOnly
+        self.isFilteredSubset = isFilteredSubset
+        self.filteredCategoryName = filteredCategoryName
+        self.filteredPaymentMethod = filteredPaymentMethod
+        self.filteredMerchantKeyword = filteredMerchantKeyword
+        self.transactionTypeFilter = transactionTypeFilter
+        self.periodStartISO = periodStartISO
+        self.periodEndISO = periodEndISO
+        self.periodLabel = periodLabel
+        self.largestExpenseAmount = largestExpenseAmount
+        self.smallestExpenseAmount = smallestExpenseAmount
+        self.averageExpenseAmount = averageExpenseAmount
+        self.medianExpenseAmount = medianExpenseAmount
     }
 
     static let empty = AISemanticGroundingFacts()
@@ -80,6 +119,11 @@ nonisolated struct AISemanticGroundingFacts: Equatable, Sendable {
         for (k, v) in other.categoryAmounts {
             mergedCategories[k] = v
         }
+        let combinedActual = hasRecordedActualData || other.hasRecordedActualData
+        let combinedInventoryOnly: Bool = {
+            if combinedActual { return false }
+            return isCategoryInventoryOnly || other.isCategoryInventoryOnly
+        }()
         return AISemanticGroundingFacts(
             totalExpenses: other.totalExpenses ?? totalExpenses,
             totalIncome: other.totalIncome ?? totalIncome,
@@ -88,11 +132,24 @@ nonisolated struct AISemanticGroundingFacts: Equatable, Sendable {
             cashExpenses: other.cashExpenses ?? cashExpenses,
             matchingTransactionsCount: other.matchingTransactionsCount ?? matchingTransactionsCount,
             categoryAmounts: mergedCategories,
-            hasRecordedActualData: hasRecordedActualData || other.hasRecordedActualData,
+            hasRecordedActualData: combinedActual,
             hasProjectedForecastData: hasProjectedForecastData || other.hasProjectedForecastData,
             requestedMetrics: requestedMetrics ?? (!other.requestedMetrics.isEmpty ? other.requestedMetrics : self.requestedMetrics),
             friendOwedToUser: other.friendOwedToUser ?? friendOwedToUser,
-            friendUserOwes: other.friendUserOwes ?? friendUserOwes
+            friendUserOwes: other.friendUserOwes ?? friendUserOwes,
+            isCategoryInventoryOnly: combinedInventoryOnly,
+            isFilteredSubset: isFilteredSubset || other.isFilteredSubset,
+            filteredCategoryName: other.filteredCategoryName ?? filteredCategoryName,
+            filteredPaymentMethod: other.filteredPaymentMethod ?? filteredPaymentMethod,
+            filteredMerchantKeyword: other.filteredMerchantKeyword ?? filteredMerchantKeyword,
+            transactionTypeFilter: other.transactionTypeFilter ?? transactionTypeFilter,
+            periodStartISO: other.periodStartISO ?? periodStartISO,
+            periodEndISO: other.periodEndISO ?? periodEndISO,
+            periodLabel: other.periodLabel ?? periodLabel,
+            largestExpenseAmount: other.largestExpenseAmount ?? largestExpenseAmount,
+            smallestExpenseAmount: other.smallestExpenseAmount ?? smallestExpenseAmount,
+            averageExpenseAmount: other.averageExpenseAmount ?? averageExpenseAmount,
+            medianExpenseAmount: other.medianExpenseAmount ?? medianExpenseAmount
         )
     }
 }
@@ -206,7 +263,8 @@ nonisolated enum AIResponseValidator {
         verifiedNumbers: [Decimal],
         toolSummariesPresent: Bool,
         semanticFacts: AISemanticGroundingFacts = .empty,
-        allowFinancialDataAccess: Bool = true
+        allowFinancialDataAccess: Bool = true,
+        requestedOperation: AISemanticOperation? = nil
     ) -> AIValidationOutcome {
         var text = stripControlMarkup(rawText)
         var warnings: [String] = []
@@ -223,13 +281,19 @@ nonisolated enum AIResponseValidator {
         }
 
         if !usedFinancialData && !citedAmounts.isEmpty {
-            if lower.contains("your spent") || lower.contains("you spent") || lower.contains("your balance") || lower.contains("your budget") || lower.contains("your income") {
+            if semanticFacts.isCategoryInventoryOnly {
+                groundingFailures.append("Category inventory only returns category metadata, never spending totals.")
+            } else if lower.contains("your spent") || lower.contains("you spent") || lower.contains("your balance") || lower.contains("your budget") || lower.contains("your income") {
                 warnings.append("Verify figures against PocketTrack tabs—this reply did not query live database records.")
             }
         } else if usedFinancialData {
-            if !citedAmounts.isEmpty && !verifiedNumbers.isEmpty {
+            if !citedAmounts.isEmpty {
+                let effectiveVerified = verifiedNumbers
                 let unmatched = citedAmounts.filter { cited in
-                    !verifiedNumbers.contains { FinancialQueryService.absDecimal($0 - cited) <= Decimal(1) }
+                    if effectiveVerified.isEmpty {
+                        return cited != .zero
+                    }
+                    return !effectiveVerified.contains { FinancialQueryService.absDecimal($0 - cited) <= Decimal(1) }
                 }
                 if !unmatched.isEmpty {
                     let unmatchedLabels = unmatched.map { INRFormatter.string(from: $0) }.joined(separator: ", ")
@@ -238,6 +302,15 @@ nonisolated enum AIResponseValidator {
                         warnings.append("Generated explanation conflicted with verified PocketTrack figures and was suppressed or corrected.")
                     }
                 }
+            }
+
+            let semanticFailures = AISemanticValidationEngine.validateSemanticFinancialClaims(
+                in: text,
+                facts: semanticFacts,
+                requestedOperation: requestedOperation
+            )
+            if !semanticFailures.isEmpty {
+                groundingFailures.append(contentsOf: semanticFailures)
             }
 
             // Semantic role check: catch inverted zero claims or swapped income vs expense claims.

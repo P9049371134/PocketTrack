@@ -10,6 +10,7 @@ import SwiftUI
 struct GlobalSearchView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("pockettrack_privacy_masked") private var isPrivacyMasked = false
     @Query(sort: \Friend.name) private var friends: [Friend]
     @Query(sort: \Transaction.date, order: .reverse) private var transactions: [Transaction]
     @Query(sort: \FriendLedgerEntry.date, order: .reverse) private var ledgerEntries: [FriendLedgerEntry]
@@ -68,7 +69,10 @@ struct GlobalSearchView: View {
                                     NavigationLink {
                                         TransactionDetailView(transaction: transaction)
                                     } label: {
-                                        TransactionRowView(transaction: transaction)
+                                        TransactionRowView(
+                                            transaction: transaction,
+                                            isPrivacyMasked: isPrivacyMasked
+                                        )
                                     }
                                 }
                             }
@@ -119,9 +123,10 @@ struct GlobalSearchView: View {
                         }
                     }
                     .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
                 }
             }
-            .background(AppTheme.screenBackground)
+            .background(EmeraldFlowBackdrop())
             .animation(
                 AppMotion.snappy(reduceMotion, duration: 0.18),
                 value: "\(viewModel.isQueryEmpty)-\(results.friends.count)-\(results.transactions.count)-\(results.ledgerEntries.count)-\(results.categories.count)-\(results.budgets.count)"
@@ -177,10 +182,11 @@ struct GlobalSearchView: View {
 
             Spacer(minLength: 8)
 
-            AmountText(
+            PrivacyMaskedAmountText(
                 amount: balance,
                 signed: balance != .zero,
-                font: .subheadline.weight(.semibold)
+                font: .subheadline.weight(.semibold),
+                isPrivacyMasked: isPrivacyMasked
             )
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
@@ -236,11 +242,12 @@ struct GlobalSearchView: View {
             Spacer(minLength: 8)
 
             VStack(alignment: .trailing, spacing: 2) {
-                AmountText(
+                PrivacyMaskedAmountText(
                     amount: signed,
                     signed: true,
                     colorOverride: semanticColor,
-                    font: .subheadline.weight(.semibold)
+                    font: .subheadline.weight(.semibold),
+                    isPrivacyMasked: isPrivacyMasked
                 )
                 .lineLimit(1)
                 Text(entry.date, format: .dateTime.day().month(.abbreviated))
@@ -335,10 +342,11 @@ struct GlobalSearchView: View {
 
             Spacer(minLength: 8)
 
-            AmountText(
+            PrivacyMaskedAmountText(
                 amount: budget.amount,
                 colorOverride: .primary,
-                font: .subheadline.weight(.semibold)
+                font: .subheadline.weight(.semibold),
+                isPrivacyMasked: isPrivacyMasked
             )
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)

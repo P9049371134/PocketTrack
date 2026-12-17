@@ -3,7 +3,7 @@
 //  PocketTrackTests
 //
 //  Focused deterministic automated regression tests for Phase 7.2:
-//  - Canonical query scope parity (relative this_month vs explicit 2025-06)
+//  - Canonical query scope parity (relative this_month vs explicit 2026-12)
 //  - Summary & category chart reconciliation + conflict detection
 //  - Failed tool results never becoming financial facts or mutating memory
 //  - Structured hypothetical planning memory & partial updates (₹25,000 -> ₹13,000, ₹15,000 unchanged, -₹2,000 / ₹2,000 shortfall)
@@ -28,7 +28,7 @@ struct PocketTrackPhase7_2Tests {
     }
 
     private func makeFixedDecember2026Date(calendar: Calendar = .current) -> Date {
-        calendar.date(from: DateComponents(year: 2025, month: 6, day: 15, hour: 10, minute: 0)) ?? .now
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: 14, hour: 10, minute: 0)) ?? .now
     }
 
     private func seedSixCategoryDecember2026(in context: ModelContext, calendar: Calendar = .current) throws {
@@ -38,18 +38,18 @@ struct PocketTrackPhase7_2Tests {
         }
 
         let breakdown: [(PocketTrack.Category, [Int], String)] = [
-            (cat("Food"), [140, 110, 60, 40, 30, 20], "Meal"),
-            (cat("Transport"), [100, 80, 50, 40, 30], "Ride"),
-            (cat("Grocer"), [80, 70, 50], "Groceries"),
-            (cat("Bills"), [60, 50, 40], "Utility"),
-            (cat("Other"), [60, 40], "Misc"),
-            (cat("Shopping"), [50], "Item")
+            (cat("Food"), [150, 125, 110, 95, 85, 70], "Meal"),
+            (cat("Transport"), [140, 120, 104, 80, 60], "Ride"),
+            (cat("Grocer"), [62, 50, 40], "Groceries"),
+            (cat("Bills"), [60, 40, 30], "Utility"),
+            (cat("Other"), [20, 10], "Misc"),
+            (cat("Shopping"), [5], "Item")
         ]
 
         var dayOffset = 1
         for (category, amounts, notePrefix) in breakdown {
             for amount in amounts {
-                let txDate = calendar.date(from: DateComponents(year: 2025, month: 6, day: min(dayOffset, 13), hour: 12)) ?? .now
+                let txDate = calendar.date(from: DateComponents(year: 2026, month: 12, day: min(dayOffset, 13), hour: 12)) ?? .now
                 let tx = Transaction(
                     amount: Decimal(amount),
                     type: .expense,
@@ -65,7 +65,7 @@ struct PocketTrackPhase7_2Tests {
         try context.save()
     }
 
-    @Test("Relative this_month and explicit 2025-06 queries return identical reconciled totals")
+    @Test("Relative this_month and explicit 2026-12 queries return identical reconciled totals")
     func relativeAndExplicitDecember2026Match() throws {
         let container = try makeInMemoryContainer()
         let cal = Calendar.current
@@ -81,23 +81,23 @@ struct PocketTrackPhase7_2Tests {
         let explicit = try FinancialQueryService.queryFinancialSummary(
             in: container.mainContext,
             preset: .custom,
-            monthYYYYMM: "2025-06",
+            monthYYYYMM: "2026-12",
             referenceDate: fixedNow,
             calendar: cal
         )
 
-        #expect(relative.totalExpenses == Decimal(1200))
-        #expect(explicit.totalExpenses == Decimal(1200))
+        #expect(relative.totalExpenses == Decimal(1456))
+        #expect(explicit.totalExpenses == Decimal(1456))
         #expect(relative.totalIncome == .zero)
         #expect(explicit.totalIncome == .zero)
-        #expect(relative.netCashflow == Decimal(-1200))
-        #expect(explicit.netCashflow == Decimal(-1200))
+        #expect(relative.netCashflow == Decimal(-1456))
+        #expect(explicit.netCashflow == Decimal(-1456))
         #expect(relative.matchingTransactionsCount == 20)
         #expect(explicit.matchingTransactionsCount == 20)
-        #expect(relative.upiExpenses == Decimal(1200))
+        #expect(relative.upiExpenses == Decimal(1456))
         #expect(relative.cashExpenses == .zero)
         #expect(relative.categoryBreakdown.count == 6)
-        #expect(relative.categoryBreakdown.reduce(Decimal.zero) { $0 + $1.totalSpent } == Decimal(1200))
+        #expect(relative.categoryBreakdown.reduce(Decimal.zero) { $0 + $1.totalSpent } == Decimal(1456))
         #expect(relative.queryScope?.startISO == explicit.queryScope?.startISO)
         #expect(relative.queryScope?.endISO == explicit.queryScope?.endISO)
         #expect(relative.queryScope?.dataRevision == explicit.queryScope?.dataRevision)
@@ -121,7 +121,7 @@ struct PocketTrackPhase7_2Tests {
         )
 
         #expect(summaryOut.toolRecord.succeeded)
-        #expect(summaryOut.snapshotResult?.totalExpenses == Decimal(1200))
+        #expect(summaryOut.snapshotResult?.totalExpenses == Decimal(1456))
 
         let chartCall = AIToolCallPayload(
             name: "generate_chart",
@@ -139,8 +139,8 @@ struct PocketTrackPhase7_2Tests {
         #expect(chartOut.toolRecord.succeeded)
         #expect(chartOut.chartSpec?.sourceResultID == summaryOut.snapshotResult?.resultID)
         let chartSum = chartOut.chartSpec?.points.reduce(Decimal.zero) { $0 + $1.value } ?? .zero
-        #expect(chartSum == Decimal(1200))
-        #expect(chartOut.groundingFacts.totalExpenses == Decimal(1200))
+        #expect(chartSum == Decimal(1456))
+        #expect(chartOut.groundingFacts.totalExpenses == Decimal(1456))
     }
 
     @Test("Deterministic fallback rejects contradictory zero summary paired with nonzero categories")
@@ -150,7 +150,7 @@ struct PocketTrackPhase7_2Tests {
             totalIncome: .zero,
             netCashflow: .zero,
             matchingTransactionsCount: 0,
-            categoryAmounts: ["Food & Dining": Decimal(400), "Transport": Decimal(300)],
+            categoryAmounts: ["Food & Dining": Decimal(635), "Transport": Decimal(504)],
             hasRecordedActualData: true,
             requestedMetrics: [.income, .expenses, .netCashflow]
         )
@@ -158,7 +158,7 @@ struct PocketTrackPhase7_2Tests {
         #expect(AIResponseValidator.hasCategoryTotalConflict(facts: conflictingFacts))
         let fallback = AIResponseValidator.buildDeterministicGroundedFallback(
             facts: conflictingFacts,
-            periodLabel: "June 2025",
+            periodLabel: "December 2026",
             suppressedInvalidProse: true
         )
         #expect(fallback.localizedCaseInsensitiveContains("conflicted"))
@@ -303,7 +303,7 @@ struct PocketTrackPhase7_2Tests {
     func incompleteQuestionRoutesWithoutPersonalFinancialReads() async {
         var conv = AIConversation(mode: .auto)
         conv.messages.append(
-            AIChatMessage(role: .assistant, content: "June spending was ₹1,200.", usedFinancialData: true)
+            AIChatMessage(role: .assistant, content: "December spending was ₹1,456.", usedFinancialData: true)
         )
         let decision = await AIRequestRouter.route(
             userText: "What is your...",

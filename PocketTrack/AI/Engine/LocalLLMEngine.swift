@@ -443,6 +443,7 @@ nonisolated enum LocalLLMError: LocalizedError, Equatable, Sendable {
     case authorizationRevoked
     case engineBusy
     case responseIncomplete
+    case classifiedFailure(AIFailureClassification, promptTokens: Int?, contextCapacity: Int32?)
 
     var errorDescription: String? {
         switch self {
@@ -469,7 +470,9 @@ nonisolated enum LocalLLMError: LocalizedError, Equatable, Sendable {
         case .engineBusy:
             return "The previous generation is still stopping. Please retry shortly."
         case .responseIncomplete:
-            return "The model could not complete a readable answer. Your records were not changed. Retry with a shorter question."
+            return "The model could not finish a complete response. Your records were not changed. Rephrase simply or tap Retry."
+        case .classifiedFailure(let classification, let promptTokens, let contextCapacity):
+            return classification.recoveryMessage(promptTokens: promptTokens, contextCapacity: contextCapacity)
         case .cancelled:
             return "Generation stopped."
         case .thermalProtectionStop:

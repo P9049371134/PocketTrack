@@ -1,0 +1,43 @@
+name: Feature Request
+description: Propose an improvement, analytics enhancement, or developer capability for PocketTrack.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy Warning:** Use synthetic examples cleanly—do not include real transaction history, friend names, or personal documents.
+  - type: input
+    id: app_version
+    attributes:
+      label: Application Version
+      placeholder: "e.g., 3.0 (Build 3)"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Device / iOS / Xcode Context (Optional)
+      placeholder: "e.g., iPhone 15 Plus, iOS 27.2, Xcode 27.2"
+    validations:
+      required: false
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem or Opportunity
+      description: Describe the workflow gap or capability you would like to improve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Offline-First Solution
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy Confirmation
+      options:
+        - label: I confirm this suggestion contains NO real financial records, receipts, personal conversations, credentials, or sensitive logs.
+          required: true

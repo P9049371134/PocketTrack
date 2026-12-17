@@ -111,6 +111,9 @@ struct WidgetSettingsView: View {
                 Text("Only aggregated daily/monthly personal totals and overall budget metrics are written—friend names, notes, receipt photos, and bank details are never shared.")
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(EmeraldFlowBackdrop())
+        .hidesFloatingEmeraldOrb()
         .navigationTitle("Widgets & Privacy")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

@@ -132,17 +132,23 @@ nonisolated struct SmartAmountCandidate: Identifiable, Sendable, Equatable {
     let amount: Decimal
     let rawText: String
     let score: Int
+    let isAmbiguous: Bool
+    let uncertaintyReason: String?
 
     init(
         id: UUID = UUID(),
         amount: Decimal,
         rawText: String,
-        score: Int
+        score: Int,
+        isAmbiguous: Bool = false,
+        uncertaintyReason: String? = nil
     ) {
         self.id = id
         self.amount = amount
         self.rawText = rawText
         self.score = score
+        self.isAmbiguous = isAmbiguous
+        self.uncertaintyReason = uncertaintyReason
     }
 }
 
@@ -186,6 +192,8 @@ nonisolated struct SmartFriendResolution: Sendable, Equatable {
 /// Complete deterministic parse output produced by `NaturalLanguageDraftParser`.
 nonisolated struct SmartParseResult: Sendable, Equatable {
     let originalInput: String
+    let normalizedInput: String
+    let numberSpans: [NormalizedNumberSpan]
     let operation: SmartField<SmartTransactionOperation>
     let ambiguousOperationOptions: [SmartTransactionOperation]
     let amount: SmartField<Decimal>
@@ -202,6 +210,123 @@ nonisolated struct SmartParseResult: Sendable, Equatable {
     let missingRequiredFields: [String]
     let hasMultipleTransactionsSignal: Bool
     let isFutureDate: Bool
+
+    init(
+        originalInput: String,
+        normalizedInput: String? = nil,
+        numberSpans: [NormalizedNumberSpan] = [],
+        operation: SmartField<SmartTransactionOperation>,
+        ambiguousOperationOptions: [SmartTransactionOperation],
+        amount: SmartField<Decimal>,
+        amountCandidates: [SmartAmountCandidate],
+        purposeNote: SmartField<String>,
+        categorySuggestions: CategorySuggestionResult,
+        categoryStatus: SmartFieldStatus,
+        payment: SmartPaymentResolution,
+        date: SmartField<Date>,
+        hasExplicitTime: Bool,
+        dateCandidates: [SmartDateCandidate],
+        friendResolution: SmartFriendResolution,
+        warnings: [String],
+        missingRequiredFields: [String],
+        hasMultipleTransactionsSignal: Bool,
+        isFutureDate: Bool
+    ) {
+        self.originalInput = originalInput
+        self.normalizedInput = normalizedInput ?? originalInput
+        self.numberSpans = numberSpans
+        self.operation = operation
+        self.ambiguousOperationOptions = ambiguousOperationOptions
+        self.amount = amount
+        self.amountCandidates = amountCandidates
+        self.purposeNote = purposeNote
+        self.categorySuggestions = categorySuggestions
+        self.categoryStatus = categoryStatus
+        self.payment = payment
+        self.date = date
+        self.hasExplicitTime = hasExplicitTime
+        self.dateCandidates = dateCandidates
+        self.friendResolution = friendResolution
+        self.warnings = warnings
+        self.missingRequiredFields = missingRequiredFields
+        self.hasMultipleTransactionsSignal = hasMultipleTransactionsSignal
+        self.isFutureDate = isFutureDate
+    }
+}
+
+/// Editable draft item inside a multi-transaction Voice Capture review session.
+nonisolated struct VoiceDraftItem: Identifiable, Sendable, Equatable {
+    let id: UUID
+    let sourceSegment: String
+    let normalizedSegment: String
+    var operation: SmartTransactionOperation?
+    var operationStatus: SmartFieldStatus
+    var ambiguousOperationOptions: [SmartTransactionOperation]
+    var amountText: String
+    var amountStatus: SmartFieldStatus
+    var amountCandidates: [SmartAmountCandidate]
+    var amountUncertaintyReason: String?
+    var categoryID: UUID?
+    var categoryStatus: SmartFieldStatus
+    var categorySuggestions: CategorySuggestionResult
+    var paymentMethod: PaymentMethod?
+    var paymentStatus: SmartFieldStatus
+    var unsupportedPaymentName: String?
+    var date: Date
+    var dateStatus: SmartFieldStatus
+    var dateCandidates: [SmartDateCandidate]
+    var hasExplicitTime: Bool
+    var isFutureDate: Bool
+    var note: String
+    var friendID: UUID?
+    var friendResolution: SmartFriendResolution
+    var allowExcessAsAdvance: Bool
+    var warnings: [String]
+    var correctionSummary: String?
+
+    var parsedAmount: Decimal? {
+        if case .success(let value) = DecimalAmountParser.parse(amountText) {
+            return value
+        }
+        return nil
+    }
+
+    var needsConfirmationReview: Bool {
+        if parsedAmount == nil || amountStatus == .ambiguous || amountStatus == .missing || amountStatus == .unsupported {
+            return true
+        }
+        if operation == nil || operationStatus == .ambiguous || operationStatus == .missing {
+            return true
+        }
+        if paymentMethod == nil || paymentStatus == .missing || paymentStatus == .unsupported {
+            return true
+        }
+        if dateStatus == .ambiguous || dateStatus == .missing || isFutureDate {
+            return true
+        }
+        if let op = operation {
+            if op.isPersonalTransaction {
+                if categoryID == nil { return true }
+            } else if friendID == nil || friendResolution.hasAnyResolutionNeed {
+                return true
+            }
+        }
+        return false
+    }
+}
+
+/// Complete multi-transaction extraction output produced by `VoiceTransactionExtractor`.
+nonisolated struct VoiceBatchExtractionResult: Sendable, Equatable {
+    let originalTranscript: String
+    let normalizedTranscript: String
+    let numberSpans: [NormalizedNumberSpan]
+    let items: [VoiceDraftItem]
+    let globalWarnings: [String]
+    let usedLLMAssistance: Bool
+
+    var hasMultipleItems: Bool {
+        items.count > 1
+    }
 }
 
 /// Deep link or Siri launch payload for opening `SmartAddView` prefilled without auto-saving.

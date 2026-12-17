@@ -2,6 +2,10 @@
 //  TransactionFormView.swift
 //  PocketTrack
 //
+//  Speed-focused Add / Edit Transaction sheet following the Quiet Financial Instrument
+//  design system: immediate Hero Amount entry, toolbar OCR / Smart Add triggers,
+//  inline decimal-pad dismissal, sensory feedback, and zero card clutter.
+//
 
 import PhotosUI
 import SwiftData
@@ -10,9 +14,6 @@ import SwiftUI
 import UIKit
 #endif
 
-/// One-handed Add / Edit Transaction sheet supporting INR Decimal entry,
-/// Expense/Income toggle, category chips, UPI/Cash payment rail selection, date/time,
-/// note, and optional bill/receipt photo attachment immediately before Save.
 struct TransactionFormView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) private var modelContext
@@ -32,9 +33,11 @@ struct TransactionFormView: View {
     @State private var cameraAlertMessage: String?
     @State private var showDeleteConfirmation = false
     @State private var showDiscardChangesConfirmation = false
+    @State private var saveSuccessTrigger = 0
+    @State private var saveErrorTrigger = 0
     @FocusState private var isAmountFocused: Bool
     @ScaledMetric(relativeTo: .largeTitle) private var currencySymbolSize: CGFloat = 34
-    @ScaledMetric(relativeTo: .largeTitle) private var amountInputSize: CGFloat = 40
+    @ScaledMetric(relativeTo: .largeTitle) private var amountInputSize: CGFloat = 42
 
     private let onSaveCompleted: (() -> Void)?
 
@@ -59,7 +62,11 @@ struct TransactionFormView: View {
     }
 
     private var accentSemanticColor: Color {
-        viewModel.selectedType == .income ? AppTheme.positive : AppTheme.negative
+        AppTheme.brandEmerald
+    }
+
+    private var typeBadgeColor: Color {
+        viewModel.selectedType == .income ? AppTheme.positive : AppTheme.textSecondary
     }
 
     var body: some View {
@@ -69,76 +76,76 @@ struct TransactionFormView: View {
             )
         }
         .presentationDragIndicator(.visible)
+        .sensoryFeedback(.success, trigger: saveSuccessTrigger) { _, _ in
+            AppAppearanceSettings.shared.hapticsEnabled
+        }
+        .sensoryFeedback(.error, trigger: saveErrorTrigger) { _, _ in
+            AppAppearanceSettings.shared.hapticsEnabled
+        }
+        .sensoryFeedback(.selection, trigger: viewModel.selectedType) { _, _ in
+            AppAppearanceSettings.shared.hapticsEnabled
+        }
     }
 
     private var formScrollContent: some View {
         ScrollView {
-                VStack(spacing: 16) {
-                    typeSelectorCard
+            VStack(spacing: AppTheme.Spacing.lg) {
+                typeSelectorCard
+                amountHeroCard
+                categorySelectorCard
+                paymentMethodCard
+                detailsCard
 
-                    if !viewModel.isEditing {
-                        quickAssistBannerCard
-                    }
+                if viewModel.selectedType == .expense {
+                    billPhotoCard
+                }
 
-                    amountInputCard
-                    categorySelectorCard
-                    paymentMethodCard
-                    detailsCard
-
-                    if viewModel.selectedType == .expense {
-                        billPhotoCard
-                    }
-
-                    if let saveError = viewModel.saveErrorMessage {
-                        VStack(alignment: .leading, spacing: 8) {
-                            InlineNoticeView(message: saveError, tone: .error)
-                            HStack(spacing: 12) {
-                                Button("Retry") {
-                                    isAmountFocused = false
-                                    if viewModel.save(in: modelContext) {
-                                        onSaveCompleted?()
-                                        dismiss()
-                                    }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(accentSemanticColor)
-                                .disabled(viewModel.isSaving)
-
-                                Button("Cancel", role: .cancel) {
-                                    dismiss()
-                                }
-                                .buttonStyle(.bordered)
+                if let saveError = viewModel.saveErrorMessage {
+                    VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
+                        InlineNoticeView(message: saveError, tone: .error)
+                        HStack(spacing: AppTheme.Spacing.md) {
+                            Button("Retry") {
+                                attemptSave()
                             }
-                        }
-                    }
+                            .buttonStyle(.borderedProminent)
+                            .tint(accentSemanticColor)
+                            .disabled(viewModel.isSaving || viewModel.hasSaved)
 
-                    if viewModel.isEditing {
-                        Button(role: .destructive) {
-                            showDeleteConfirmation = true
-                        } label: {
-                            Label("Delete Transaction", systemImage: "trash")
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
+                            Button("Cancel", role: .cancel) {
+                                dismiss()
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
-                        .tint(AppTheme.negative)
-                        .padding(.top, 4)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
-                .animation(AppMotion.snappy(reduceMotion), value: viewModel.selectedType)
-                .animation(AppMotion.smooth(reduceMotion), value: viewModel.hasDisplayedReceipt)
-                .animation(AppMotion.snappy(reduceMotion), value: viewModel.validationMessage)
+
+                if viewModel.isEditing {
+                    Button(role: .destructive) {
+                        showDeleteConfirmation = true
+                    } label: {
+                        Label("Delete Transaction", systemImage: "trash")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, AppTheme.Spacing.md)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(AppTheme.negative)
+                    .padding(.top, AppTheme.Spacing.xs)
+                }
             }
+            .padding(.horizontal, AppTheme.Spacing.gutter)
+            .padding(.top, AppTheme.Spacing.md)
+            .padding(.bottom, AppTheme.Spacing.xl)
+            .animation(AppMotion.snappy(reduceMotion), value: viewModel.selectedType)
+            .animation(AppMotion.smooth(reduceMotion), value: viewModel.hasDisplayedReceipt)
+            .animation(AppMotion.snappy(reduceMotion), value: viewModel.validationMessage)
+        }
     }
 
     @ViewBuilder
     private func applyLifecycleModifiers<Content: View>(to content: Content) -> some View {
         content
-            .background(AppTheme.screenBackground)
+            .background(EmeraldFlowBackdrop())
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(viewModel.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -155,10 +162,26 @@ struct TransactionFormView: View {
                     }
                 }
 
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") {
-                        isAmountFocused = false
+                if !viewModel.isEditing {
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        Button {
+                            isAmountFocused = false
+                            isShowingSmartAdd = true
+                        } label: {
+                            Label("Smart Add", systemImage: "sparkles")
+                        }
+                        .accessibilityLabel("Describe transaction with Smart Add")
+
+                        if viewModel.selectedType == .expense {
+                            Button {
+                                isAmountFocused = false
+                                scannerSeedData = viewModel.displayedReceiptData
+                                isShowingReceiptScanner = true
+                            } label: {
+                                Label("Scan Receipt", systemImage: "doc.viewfinder")
+                            }
+                            .accessibilityLabel("Scan Receipt")
+                        }
                     }
                 }
             }
@@ -289,8 +312,11 @@ struct TransactionFormView: View {
             ) {
                 Button("Save Anyway") {
                     if viewModel.saveIgnoringDuplicates(in: modelContext) {
+                        saveSuccessTrigger += 1
                         onSaveCompleted?()
                         dismiss()
+                    } else {
+                        saveErrorTrigger += 1
                     }
                 }
                 Button("Review", role: .cancel) {
@@ -351,103 +377,42 @@ struct TransactionFormView: View {
         .pickerStyle(.segmented)
     }
 
-    private var quickAssistBannerCard: some View {
-        VStack(spacing: AppTheme.Spacing.sm) {
-            SummaryCardView(padding: AppTheme.Spacing.md) {
-                HStack(spacing: 12) {
-                    Image(systemName: "sparkles")
-                        .font(.title3)
-                        .foregroundStyle(AppTheme.brandEmerald)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Describe Transaction")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Auto-fill from plain English, Hinglish, or Marathi offline")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    Button("Smart Add") {
-                        isAmountFocused = false
-                        isShowingSmartAdd = true
-                    }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.brandNavy)
-                }
-            }
-
-            if viewModel.selectedType == .expense {
-                scanReceiptBannerCard
-            }
-        }
-    }
-
-    private var scanReceiptBannerCard: some View {
-        SummaryCardView(padding: AppTheme.Spacing.md) {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.viewfinder.fill")
-                    .font(.title3)
-                    .foregroundStyle(AppTheme.brandEmerald)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Auto-fill from Receipt")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Scan bill or UPI screenshot offline")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                if let existingData = viewModel.displayedReceiptData {
-                    Button("Scan Photo") {
-                        scannerSeedData = existingData
-                        isShowingReceiptScanner = true
-                    }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.brandEmerald)
-                } else {
-                    Button("Scan Receipt") {
-                        scannerSeedData = nil
-                        isShowingReceiptScanner = true
-                    }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderedProminent)
-                    .tint(AppTheme.brandEmerald)
-                }
-            }
-        }
-    }
-
-    // 1. Amount
-    private var amountInputCard: some View {
-        SummaryCardView {
-            VStack(alignment: .leading, spacing: 10) {
+    // 1. Hero Amount Entry (first and fastest focus)
+    private var amountHeroCard: some View {
+        HeroSurfaceView {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.sm) {
                 HStack {
                     Text("Amount (INR)")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(AppTheme.Typography.fieldLabel)
+                        .foregroundStyle(AppTheme.textSecondary)
+
                     Spacer()
-                    Text(viewModel.selectedType.displayName)
+
+                    if isAmountFocused {
+                        Button("Done") {
+                            isAmountFocused = false
+                        }
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(accentSemanticColor)
+                        .foregroundStyle(AppTheme.brandEmerald)
+                    } else {
+                        Text(viewModel.selectedType.displayName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(typeBadgeColor)
+                    }
                 }
 
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: AppTheme.Spacing.sm) {
                     Text("₹")
                         .font(.system(size: currencySymbolSize, weight: .bold, design: .rounded))
-                        .foregroundStyle(accentSemanticColor)
+                        .foregroundStyle(AppTheme.textPrimary)
 
                     TextField("0", text: $viewModel.amountText)
                         .keyboardType(.decimalPad)
                         .focused($isAmountFocused)
+                        .tint(AppTheme.brandEmerald)
                         .font(.system(size: amountInputSize, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(AppTheme.textPrimary)
                         .submitLabel(.done)
                 }
 
@@ -455,8 +420,8 @@ struct TransactionFormView: View {
                     InlineNoticeView(message: validationMessage, tone: .error)
                 } else if let validAmount = viewModel.parsedAmount {
                     Text("Formatted: \(INRFormatter.string(from: validAmount))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(AppTheme.Typography.caption)
+                        .foregroundStyle(AppTheme.textSecondary)
                 }
             }
         }
@@ -475,25 +440,26 @@ struct TransactionFormView: View {
         PaymentMethodSelectorCard(selection: $viewModel.selectedPaymentMethod)
     }
 
-    // 4. Date and Time + 5. Note
+    // 4. Date & Note
     private var detailsCard: some View {
         SummaryCardView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
                 DatePicker(
                     "Date & Time",
                     selection: $viewModel.date,
                     displayedComponents: [.date, .hourAndMinute]
                 )
-                .font(.subheadline.weight(.medium))
+                .font(AppTheme.Typography.rowTitle)
 
                 Divider()
+                    .overlay(AppTheme.separator)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Note")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(AppTheme.Typography.fieldLabel)
+                        .foregroundStyle(AppTheme.textSecondary)
 
-                    TextField("Add a note (optional)", text: $viewModel.note, axis: .vertical)
+                    TextField("Merchant or description (optional)", text: $viewModel.note, axis: .vertical)
                         .lineLimit(1...3)
                         .font(.subheadline)
                 }
@@ -501,20 +467,20 @@ struct TransactionFormView: View {
         }
     }
 
-    // 6. Bill Photo (Optional) — immediately AFTER Note and BEFORE Save button
+    // 5. Bill Photo (Optional)
     private var billPhotoCard: some View {
         SummaryCardView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: AppTheme.Spacing.md) {
                 HStack {
                     Text("Bill Photo (Optional)")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(AppTheme.Typography.fieldLabel)
+                        .foregroundStyle(AppTheme.textSecondary)
                     Spacer()
                     if viewModel.hasDisplayedReceipt {
                         Button(role: .destructive) {
                             viewModel.removeReceiptPhoto()
                         } label: {
-                            Label("Remove Photo", systemImage: "trash")
+                            Label("Remove", systemImage: "trash")
                                 .font(.caption.weight(.semibold))
                         }
                     }
@@ -530,14 +496,14 @@ struct TransactionFormView: View {
                             .resizable()
                             .scaledToFill()
                             .frame(maxWidth: .infinity)
-                            .frame(height: 170)
+                            .frame(height: 164)
                             .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous))
                             .overlay(
                                 RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
-                                    .strokeBorder(AppTheme.subtleBorder, lineWidth: 0.75)
+                                    .strokeBorder(AppTheme.separator, lineWidth: 0.75)
                             )
                             .overlay(alignment: .bottomTrailing) {
-                                Label("Tap to Preview", systemImage: "arrow.up.left.and.arrow.down.right")
+                                Label("Preview", systemImage: "arrow.up.left.and.arrow.down.right")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(.primary)
                                     .padding(.horizontal, 10)
@@ -552,14 +518,14 @@ struct TransactionFormView: View {
                 }
                 #endif
 
-                HStack(spacing: 10) {
+                HStack(spacing: AppTheme.Spacing.md) {
                     PhotosPicker(
                         selection: $selectedPhotoItem,
                         matching: .images,
                         photoLibrary: .shared()
                     ) {
                         Label(
-                            viewModel.hasDisplayedReceipt ? "Change Photo" : "Add Bill Photo",
+                            viewModel.hasDisplayedReceipt ? "Change Photo" : "Add Photo",
                             systemImage: "photo.on.rectangle"
                         )
                         .font(.subheadline.weight(.medium))
@@ -595,18 +561,25 @@ struct TransactionFormView: View {
         }
     }
 
-    // 7. Save button
+    // 6. Save button
     private var saveBottomBar: some View {
         StickyActionBar(
-            title: viewModel.saveButtonTitle,
-            tint: accentSemanticColor,
-            isDisabled: viewModel.isSaving
+            title: viewModel.isSaving ? "Saving…" : viewModel.saveButtonTitle,
+            tint: AppTheme.brandEmerald,
+            isDisabled: !viewModel.isAmountValid || viewModel.isSaving || viewModel.hasSaved
         ) {
-            isAmountFocused = false
-            if viewModel.save(in: modelContext) {
-                onSaveCompleted?()
-                dismiss()
-            }
+            attemptSave()
+        }
+    }
+
+    private func attemptSave() {
+        isAmountFocused = false
+        if viewModel.save(in: modelContext) {
+            saveSuccessTrigger += 1
+            onSaveCompleted?()
+            dismiss()
+        } else if viewModel.duplicateMatches.isEmpty {
+            saveErrorTrigger += 1
         }
     }
 }

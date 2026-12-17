@@ -103,6 +103,38 @@ enum URLRouteParseOutcome: Equatable {
 final class DeepLinkRouter {
     static let shared = DeepLinkRouter()
 
+    struct ReportsAIContext: Equatable, Sendable {
+        let id: UUID
+        let prompt: String
+        let periodTitle: String
+        let startDate: Date
+        let endDate: Date
+        let selectedCategoryName: String?
+
+        init(
+            id: UUID = UUID(),
+            prompt: String,
+            periodTitle: String,
+            startDate: Date,
+            endDate: Date,
+            selectedCategoryName: String? = nil
+        ) {
+            self.id = id
+            self.prompt = prompt
+            self.periodTitle = periodTitle
+            self.startDate = min(startDate, endDate)
+            self.endDate = max(startDate, endDate)
+            self.selectedCategoryName = selectedCategoryName
+        }
+
+        var badgeSummary: String {
+            if let selectedCategoryName, !selectedCategoryName.isEmpty {
+                return "\(periodTitle) · \(selectedCategoryName)"
+            }
+            return periodTitle
+        }
+    }
+
     // MARK: - Presentation & Navigation State
 
     var requestedTab: MainTabView.Tab = .home
@@ -112,7 +144,63 @@ final class DeepLinkRouter {
     var isPresentingAIAssistant = false
     var shouldOpenBudgetsFromReports = false
     var transactionPeriodFilterRequested: TransactionPeriodFilterPreset?
+    var pendingReportsAIContext: ReportsAIContext?
+    var isCustomizingAppearance = false
+    private(set) var orbSuppressionTokens: Set<UUID> = []
+    var isPrimaryScrollInMotion = false
     var unsupportedURLMessage: String?
+
+    var isOrbSuppressed: Bool {
+        isCustomizingAppearance || !orbSuppressionTokens.isEmpty
+    }
+
+    func beginOrbSuppression(token: UUID) {
+        orbSuppressionTokens.insert(token)
+    }
+
+    func endOrbSuppression(token: UUID) {
+        orbSuppressionTokens.remove(token)
+    }
+
+    private var lastReportsContextKey: String?
+    private var lastReportsContextAt: Date = .distantPast
+
+    func openAIWithReportsContext(
+        prompt: String,
+        periodTitle: String,
+        startDate: Date,
+        endDate: Date,
+        selectedCategoryName: String? = nil
+    ) {
+        let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedPrompt.isEmpty else { return }
+
+        let safeStart = min(startDate, endDate)
+        let safeEnd = max(startDate, endDate)
+        let dedupKey = "\(trimmedPrompt)|\(periodTitle)|\(safeStart.timeIntervalSince1970)|\(safeEnd.timeIntervalSince1970)|\(selectedCategoryName ?? "")"
+        let now = Date.now
+
+        if dedupKey == lastReportsContextKey && now.timeIntervalSince(lastReportsContextAt) < 0.45 {
+            requestedTab = .ai
+            return
+        }
+
+        lastReportsContextKey = dedupKey
+        lastReportsContextAt = now
+        pendingReportsAIContext = ReportsAIContext(
+            prompt: trimmedPrompt,
+            periodTitle: periodTitle,
+            startDate: safeStart,
+            endDate: safeEnd,
+            selectedCategoryName: selectedCategoryName
+        )
+        requestedTab = .ai
+    }
+
+    func consumePendingReportsAIContext() -> ReportsAIContext? {
+        defer { pendingReportsAIContext = nil }
+        return pendingReportsAIContext
+    }
 
     /// Guards unsaved user edits inside open forms before switching to a widget route.
     var hasUnsavedEntryDraft = false

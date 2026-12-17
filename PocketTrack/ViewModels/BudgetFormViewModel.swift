@@ -31,6 +31,7 @@ final class BudgetFormViewModel {
     var validationMessage: String?
     var saveErrorMessage: String?
     private(set) var isSaving = false
+    private(set) var hasSaved = false
     private var hasAttemptedSave = false
 
     var isEditing: Bool {
@@ -92,7 +93,7 @@ final class BudgetFormViewModel {
     }
 
     func save(transactions: [Transaction], in context: ModelContext) -> Bool {
-        guard !isSaving else { return false }
+        guard !isSaving, !hasSaved else { return false }
         hasAttemptedSave = true
         saveErrorMessage = nil
 
@@ -116,6 +117,7 @@ final class BudgetFormViewModel {
             } else if let category = selectedCategory {
                 try BudgetService.upsertCategoryBudget(category: category, amount: validAmount, monthDate: monthDate, in: context)
             }
+            hasSaved = true
             return true
         } catch let error as BudgetService.BudgetError {
             validationMessage = error.localizedDescription

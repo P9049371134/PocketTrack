@@ -379,7 +379,7 @@ enum AIToolRegistry {
         case .analysis:
             coreTools = """
             - get_financial_overview()
-            - query_category_inventory(include_archived?:bool)
+            - query_category_inventory(include_archived?:bool) [category names/counts ONLY; never spending amounts]
             - query_financial_summary(period?, month_yyyy_mm?, start_iso?, end_iso?, category?, payment_method?, transaction_type?, keyword?, min_amount?, max_amount?, sort_by_largest?:bool, limit?:int, offset?:int)
             - compare_periods(primary_period?, comparison_period?, primary_month_yyyy_mm?, comparison_month_yyyy_mm?)
             - analyze_spending_history(months_back?:int)
@@ -390,7 +390,7 @@ enum AIToolRegistry {
         case .planning:
             coreTools = """
             - get_financial_overview()
-            - query_category_inventory(include_archived?:bool)
+            - query_category_inventory(include_archived?:bool) [category names/counts ONLY; never spending amounts]
             - query_financial_summary(period?, month_yyyy_mm?, start_iso?, end_iso?, category?)
             - analyze_spending_history(months_back?:int)
             - forecast_spending(horizon_months?:int, category?)
@@ -401,7 +401,7 @@ enum AIToolRegistry {
         case .auto, .agent:
             coreTools = """
             - get_financial_overview()
-            - query_category_inventory(include_archived?:bool)
+            - query_category_inventory(include_archived?:bool) [category names/counts ONLY; never spending amounts]
             - query_financial_summary(period?, month_yyyy_mm?, start_iso?, end_iso?, category?, payment_method?, transaction_type?, keyword?, min_amount?, max_amount?, sort_by_largest?:bool, limit?:int, offset?:int)
             - compare_periods(primary_period?, comparison_period?, primary_month_yyyy_mm?, comparison_month_yyyy_mm?)
             - analyze_spending_history(months_back?:int)
@@ -414,14 +414,35 @@ enum AIToolRegistry {
 
         return """
         TOOL CALL FORMAT:
-        - ONLY call a tool when the user asks about THEIR own PocketTrack spending, income, budgets, friends, forecasts, charts, financial plans, or asks to draft/edit/delete/set a budget.
-        - For general finance education (e.g., 50/30/20 rule, compound interest, emergency fund theory, UPI AutoPay concepts), reply directly in plain text WITHOUT any `<tool_call>`.
+        - ONLY call a tool when the user asks about THEIR own PocketTrack data, charts, plans, or drafts.
+        - For spending totals, category breakdowns, filtered category sums, or largest/biggest expense (sort_by_largest:true, transaction_type:"expense", limit:5), use query_financial_summary—NEVER query_category_inventory.
+        - For casual greetings or general finance theory, reply directly in concise plain text WITHOUT `<tool_call>`.
         - When calling a tool, respond ONLY with `<tool_call>{"name": "TOOL_NAME", "arguments": { ... }}</tool_call>`.
 
         AVAILABLE TOOLS (\(mode.displayName)):
         \(coreTools)
         \(mode == .chat ? "" : writeSection)
         """
+    }
+
+    /// Rejects incompatible tool selections (e.g. category inventory chosen for spending totals/breakdowns) before execution.
+    static func validateToolSuitability(
+        call: AIToolCallPayload,
+        userText: String
+    ) -> String? {
+        let lower = userText.lowercased()
+        let asksSpendingOrAmounts = lower.range(
+            of: #"\b(?:spend|spent|spending|expense|expenses|total|amount|how much|breakdown|by category|biggest|largest|highest|smallest|average|median|compare|income|cashflow)\b|₹"#,
+            options: .regularExpression
+        ) != nil
+        let asksCategoryMetadata = lower.range(
+            of: #"\b(?:how many (?:active |archived |unused )?categories|list categories|category (?:inventory|table|setup)|archived categories|unused categories)\b"#,
+            options: .regularExpression
+        ) != nil
+        if call.name == "query_category_inventory" && asksSpendingOrAmounts && !asksCategoryMetadata {
+            return "query_category_inventory only returns category table counts and definitions, not spending amounts. Use query_financial_summary instead."
+        }
+        return nil
     }
 
     static func execute(
@@ -520,7 +541,13 @@ enum AIToolRegistry {
                         hasRecordedActualData: true,
                         hasProjectedForecastData: false,
                         friendOwedToUser: overview.friendSummary.totalOwedToUser,
-                        friendUserOwes: overview.friendSummary.totalUserOwes
+                        friendUserOwes: overview.friendSummary.totalUserOwes,
+                        periodStartISO: overview.dateCoverageStartISO,
+                        periodEndISO: overview.dateCoverageEndISO,
+                        periodLabel: "All Recorded History",
+                        largestExpenseAmount: overview.largestExpense,
+                        smallestExpenseAmount: overview.smallestExpense,
+                        averageExpenseAmount: overview.averageExpense
                     ),
                     startNs: startNs
                 )
@@ -541,16 +568,46 @@ enum AIToolRegistry {
                         AIMetricItem(label: "Expense / Income / Both", valueText: "\(inventory.expenseKindCount) / \(inventory.incomeKindCount) / \(inventory.bothKindCount)", tone: .neutral),
                         AIMetricItem(label: "Used / Unused", valueText: "\(inventory.usedCategoriesCount) / \(inventory.unusedCategoriesCount)", tone: .neutral)
                     ],
-                    footnote: "Counts come directly from the Category table, not just transactions."
+                    footnote: "Counts come directly from the Category table, not spending amounts."
                 )
-                let verified = inventory.items.flatMap { [$0.totalSpentAllTime, $0.totalIncomeAllTime] }
+                // Keep AICategoryInventoryResult schema intact for AIRecordRead decoding while zeroing out
+                // all-time spending totals so the LLM cannot misrepresent them as current-period expenses.
+                let sanitizedInventory = AICategoryInventoryResult(
+                    resultID: inventory.resultID,
+                    financialDataRevision: inventory.financialDataRevision,
+                    totalCategories: inventory.totalCategories,
+                    activeCategories: inventory.activeCategories,
+                    archivedCategories: inventory.archivedCategories,
+                    expenseKindCount: inventory.expenseKindCount,
+                    incomeKindCount: inventory.incomeKindCount,
+                    bothKindCount: inventory.bothKindCount,
+                    usedCategoriesCount: inventory.usedCategoriesCount,
+                    unusedCategoriesCount: inventory.unusedCategoriesCount,
+                    items: inventory.items.map {
+                        AICategoryInventoryItem(
+                            id: $0.id,
+                            name: $0.name,
+                            kind: $0.kind,
+                            isArchived: $0.isArchived,
+                            isDefault: $0.isDefault,
+                            transactionCount: $0.transactionCount,
+                            totalSpentAllTime: .zero,
+                            totalIncomeAllTime: .zero
+                        )
+                    }
+                )
                 return successOutput(
                     toolName: call.name,
                     argsJSON: argsJSON,
                     summary: "\(inventory.totalCategories) categories (\(inventory.activeCategories) active, \(inventory.archivedCategories) archived, \(inventory.usedCategoriesCount) used)",
-                    responseJSON: encodeCodableJSON(inventory),
+                    responseJSON: encodeCodableJSON(sanitizedInventory),
                     summaryCard: card,
-                    verifiedNumbers: verified,
+                    verifiedNumbers: [],
+                    groundingFacts: AISemanticGroundingFacts(
+                        hasRecordedActualData: false,
+                        hasProjectedForecastData: false,
+                        isCategoryInventoryOnly: true
+                    ),
                     startNs: startNs
                 )
 
@@ -596,11 +653,35 @@ enum AIToolRegistry {
                     )
                     : nil
                 let payloadJSON = encodeCodableJSON(result)
-                let verifiedNums = collectVerifiedNumbers(from: result)
+                let extendedStats = try FinancialQueryService.computeExtendedStatistics(
+                    in: context,
+                    preset: preset,
+                    customStartISO: call.arguments["start_iso"]?.stringValue,
+                    customEndISO: call.arguments["end_iso"]?.stringValue,
+                    monthYYYYMM: call.arguments["month_yyyy_mm"]?.stringValue,
+                    categoryNameFilter: call.arguments["category"]?.stringValue,
+                    paymentMethodFilter: pm,
+                    transactionTypeFilter: txType,
+                    searchKeyword: call.arguments["keyword"]?.stringValue,
+                    minAmount: call.arguments["min_amount"]?.decimalValue,
+                    maxAmount: call.arguments["max_amount"]?.decimalValue,
+                    referenceDate: referenceDate
+                )
+                var verifiedNums = collectVerifiedNumbers(from: result)
+                if let maxExp = extendedStats.largestExpense?.amount { verifiedNums.append(maxExp) }
+                if let minExp = extendedStats.smallestExpense?.amount { verifiedNums.append(minExp) }
+                verifiedNums.append(extendedStats.averageExpense)
+                if let medExp = extendedStats.medianExpense { verifiedNums.append(medExp) }
+
                 let categoryMap = Dictionary(
                     result.categoryBreakdown.map { ($0.name, $0.totalSpent) },
                     uniquingKeysWith: +
                 )
+                let isSubsetFilter = (result.queryScope?.categoryFilter != nil)
+                    || (result.queryScope?.paymentMethodFilter != nil)
+                    || (result.queryScope?.searchKeyword != nil)
+                    || (result.queryScope?.minAmount != nil)
+                    || (result.queryScope?.maxAmount != nil)
                 let grounding = AISemanticGroundingFacts(
                     totalExpenses: result.totalExpenses,
                     totalIncome: result.totalIncome,
@@ -612,7 +693,20 @@ enum AIToolRegistry {
                     hasRecordedActualData: true,
                     hasProjectedForecastData: false,
                     friendOwedToUser: result.friendSummary.totalOwedToUser,
-                    friendUserOwes: result.friendSummary.totalUserOwes
+                    friendUserOwes: result.friendSummary.totalUserOwes,
+                    isCategoryInventoryOnly: false,
+                    isFilteredSubset: isSubsetFilter,
+                    filteredCategoryName: result.queryScope?.categoryFilter,
+                    filteredPaymentMethod: result.queryScope?.paymentMethodFilter,
+                    filteredMerchantKeyword: result.queryScope?.searchKeyword,
+                    transactionTypeFilter: result.queryScope?.transactionTypeFilter,
+                    periodStartISO: result.startISO,
+                    periodEndISO: result.endISO,
+                    periodLabel: result.periodLabel,
+                    largestExpenseAmount: extendedStats.largestExpense?.amount,
+                    smallestExpenseAmount: extendedStats.smallestExpense?.amount,
+                    averageExpenseAmount: extendedStats.averageExpense,
+                    medianExpenseAmount: extendedStats.medianExpense
                 )
                 return successOutput(
                     toolName: call.name,
@@ -640,12 +734,21 @@ enum AIToolRegistry {
                 )
                 var verified: [Decimal] = [result.primaryIncome, result.primaryExpenses, result.comparisonIncome, result.comparisonExpenses, result.expenseDelta, result.incomeDelta]
                 verified.append(contentsOf: result.categoryMovements.flatMap { [$0.primarySpent, $0.comparisonSpent, $0.delta] })
+                if let pct = result.expenseDeltaPercent { verified.append(pct) }
                 return successOutput(
                     toolName: call.name,
                     argsJSON: argsJSON,
                     summary: "Compared \(result.primaryLabel) vs \(result.comparisonLabel)",
                     responseJSON: encodeCodableJSON(result),
                     verifiedNumbers: verified,
+                    groundingFacts: AISemanticGroundingFacts(
+                        totalExpenses: result.primaryExpenses,
+                        totalIncome: result.primaryIncome,
+                        netCashflow: result.primaryIncome - result.primaryExpenses,
+                        hasRecordedActualData: true,
+                        hasProjectedForecastData: false,
+                        periodLabel: "\(result.primaryLabel) vs \(result.comparisonLabel)"
+                    ),
                     startNs: startNs
                 )
 
@@ -672,6 +775,13 @@ enum AIToolRegistry {
                     summary: report.dataSufficiencyNote,
                     responseJSON: encodeCodableJSON(report),
                     verifiedNumbers: verified,
+                    groundingFacts: AISemanticGroundingFacts(
+                        totalExpenses: report.totalPeriodExpenses,
+                        totalIncome: report.totalPeriodIncome,
+                        netCashflow: report.totalPeriodIncome - report.totalPeriodExpenses,
+                        hasRecordedActualData: !report.monthlySeries.isEmpty,
+                        hasProjectedForecastData: false
+                    ),
                     startNs: startNs
                 )
 

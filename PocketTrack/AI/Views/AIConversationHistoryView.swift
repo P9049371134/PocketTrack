@@ -30,7 +30,8 @@ struct AIConversationHistoryView: View {
                     plansList
                 }
             }
-            .background(AppTheme.screenBackground)
+            .scrollContentBackground(.hidden)
+            .background(EmeraldFlowBackdrop())
             .navigationTitle("AI History & Goals")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -53,6 +54,7 @@ struct AIConversationHistoryView: View {
             List {
                 ForEach(chatStorage.conversations) { conv in
                     Button {
+                        guard !chatStorage.isConversationDeleted(conv.id) else { return }
                         onSelectConversation(conv)
                         dismiss()
                     } label: {

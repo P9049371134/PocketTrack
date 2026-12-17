@@ -324,6 +324,78 @@ nonisolated struct AIInferencePass: Codable, Equatable, Sendable {
     let promptTokens: Int
 }
 
+nonisolated enum AIFailureClassification: String, Codable, Equatable, Sendable, CaseIterable {
+    case intentResolutionFailure = "intent_resolution_failure"
+    case invalidToolSelection = "invalid_tool_selection"
+    case invalidToolArguments = "invalid_tool_arguments"
+    case missingFinancialEvidence = "missing_financial_evidence"
+    case emptyModelGeneration = "empty_model_generation"
+    case malformedStructuredOutput = "malformed_structured_output"
+    case contextExhaustion = "context_exhaustion"
+    case generationCancellation = "generation_cancellation"
+    case nativeDecodingFailure = "native_decoding_failure"
+    case financialValidationRejection = "financial_validation_rejection"
+    case conversationLifecycleConflict = "conversation_lifecycle_conflict"
+    case thermalOrMemoryProtection = "thermal_or_memory_protection"
+
+    var displayTitle: String {
+        switch self {
+        case .intentResolutionFailure: return "Intent resolution failure"
+        case .invalidToolSelection: return "Invalid tool selection"
+        case .invalidToolArguments: return "Invalid tool arguments"
+        case .missingFinancialEvidence: return "Missing financial evidence"
+        case .emptyModelGeneration: return "Empty model generation"
+        case .malformedStructuredOutput: return "Malformed structured output"
+        case .contextExhaustion: return "Context capacity exhaustion"
+        case .generationCancellation: return "Generation cancellation"
+        case .nativeDecodingFailure: return "Native decoding failure"
+        case .financialValidationRejection: return "Financial validation rejection"
+        case .conversationLifecycleConflict: return "Conversation lifecycle conflict"
+        case .thermalOrMemoryProtection: return "Thermal or memory protection"
+        }
+    }
+
+    func recoveryMessage(promptTokens: Int? = nil, contextCapacity: Int32? = nil) -> String {
+        let nearOrOverContext: Bool = {
+            guard let promptTokens, let contextCapacity, contextCapacity > 0 else { return false }
+            return promptTokens >= Int(Double(contextCapacity) * 0.85)
+        }()
+
+        switch self {
+        case .intentResolutionFailure:
+            return "Could not match that request clearly. Your records were not changed. Try stating the metric and period, or start a new topic."
+        case .invalidToolSelection:
+            return "The local model picked an incompatible lookup for that question. Your records were not changed. Rephrase directly (for example, 'Total food spending this month') and retry."
+        case .invalidToolArguments:
+            return "The local model generated invalid query filters. Your records were not changed. Rephrase the date or category simply and retry."
+        case .missingFinancialEvidence:
+            return "No matching verified financial evidence was retrieved for that request. Your records were not changed. Check AI Financial Data Access or retry with a specific period."
+        case .emptyModelGeneration:
+            return "The local model returned an empty response. Your records were not changed. Tap Retry to run again."
+        case .malformedStructuredOutput:
+            return "The local model produced incomplete tool formatting. Your records were not changed. Tap Retry or rephrase in plain language."
+        case .contextExhaustion:
+            if let promptTokens, let contextCapacity, contextCapacity > 0 {
+                return "This thread reached the active context limit (\(promptTokens)/\(contextCapacity) tokens). Start a new chat or shorten the request."
+            }
+            return "Active model context capacity was exceeded. Start a new chat or retry a more focused question."
+        case .generationCancellation:
+            return "Generation stopped before completion. Your records were not changed."
+        case .nativeDecodingFailure:
+            return "Local runtime decoding stopped unexpectedly. Your records were not changed. Tap Retry or reload the model in Model Setup."
+        case .financialValidationRejection:
+            if nearOrOverContext {
+                return "Blocked an unverified figure from the model near the context limit. Start a new chat or retry."
+            }
+            return "Blocked an unverified financial figure from the model. Showing verified PocketTrack figures only, or tap Retry."
+        case .conversationLifecycleConflict:
+            return "This conversation changed before the response finished. Your financial records are safe."
+        case .thermalOrMemoryProtection:
+            return "Generation paused cleanly to protect device temperature or memory. Your conversation is saved."
+        }
+    }
+}
+
 nonisolated struct AITurnDiagnosticsTelemetry: Codable, Equatable, Sendable {
     let modelID: String
     let requestedBackend: String
@@ -354,6 +426,7 @@ nonisolated struct AITurnDiagnosticsTelemetry: Codable, Equatable, Sendable {
     let thermalStateLabel: String
     let isLowPowerMode: Bool
     let finishReasonDisplay: String
+    var failureClassification: AIFailureClassification? = nil
 }
 
 nonisolated enum AIDiagnosticEventKind: String, Codable, Equatable, Sendable {
@@ -389,12 +462,20 @@ nonisolated struct AIDiagnosticEvent: Identifiable, Codable, Equatable, Sendable
     let timestamp: Date
     let kind: AIDiagnosticEventKind
     let summary: String
+    let failureClassification: AIFailureClassification?
 
-    init(id: UUID = UUID(), timestamp: Date = .now, kind: AIDiagnosticEventKind, summary: String) {
+    init(
+        id: UUID = UUID(),
+        timestamp: Date = .now,
+        kind: AIDiagnosticEventKind,
+        summary: String,
+        failureClassification: AIFailureClassification? = nil
+    ) {
         self.id = id
         self.timestamp = timestamp
         self.kind = kind
         self.summary = summary
+        self.failureClassification = failureClassification
     }
 }
 
@@ -836,6 +917,7 @@ nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
     var actionDrafts: [AIPendingActionDraft]
     var validationWarnings: [String]
     var diagnosticsSummary: String?
+    var failureClassification: AIFailureClassification?
     var usedFinancialData: Bool
 
     init(
@@ -851,6 +933,7 @@ nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
         actionDrafts: [AIPendingActionDraft] = [],
         validationWarnings: [String] = [],
         diagnosticsSummary: String? = nil,
+        failureClassification: AIFailureClassification? = nil,
         usedFinancialData: Bool = false
     ) {
         self.id = id
@@ -865,6 +948,7 @@ nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
         self.actionDrafts = actionDrafts
         self.validationWarnings = validationWarnings
         self.diagnosticsSummary = diagnosticsSummary
+        self.failureClassification = failureClassification
         self.usedFinancialData = usedFinancialData
     }
 
@@ -888,6 +972,7 @@ nonisolated struct AIChatMessage: Identifiable, Codable, Equatable, Sendable {
         self.actionDrafts = try container.decodeIfPresent([AIPendingActionDraft].self, forKey: .actionDrafts) ?? []
         self.validationWarnings = try container.decodeIfPresent([String].self, forKey: .validationWarnings) ?? []
         self.diagnosticsSummary = try container.decodeIfPresent(String.self, forKey: .diagnosticsSummary)
+        self.failureClassification = try container.decodeIfPresent(AIFailureClassification.self, forKey: .failureClassification)
         self.usedFinancialData = try container.decodeIfPresent(Bool.self, forKey: .usedFinancialData) ?? false
     }
 }
@@ -897,6 +982,19 @@ nonisolated struct AIConversationMemorySummary: Codable, Equatable, Sendable {
     var activeMonthISO: String?
     var activeCategoryName: String?
     var activeFriendName: String?
+    var activePeriodPresetRaw: String? = nil
+    var activeStartISO: String? = nil
+    var activeEndISO: String? = nil
+    var activeTransactionTypeRaw: String? = nil
+    var activePaymentMethodRaw: String? = nil
+    var activeOperationRaw: String? = nil
+    var previousMonthISO: String? = nil
+    var previousPeriodPresetRaw: String? = nil
+    var previousStartISO: String? = nil
+    var previousEndISO: String? = nil
+    var previousPeriodLabel: String? = nil
+    var lastLargestExpenseNote: String? = nil
+    var lastLargestExpenseAmount: Decimal? = nil
     var recentGoalTitles: [String] = []
     var planningAssumptions: AIPlanningAssumptions = .none
     var verifiedFactBullets: [String] = []
@@ -910,6 +1008,19 @@ nonisolated struct AIConversationMemorySummary: Codable, Equatable, Sendable {
         activeMonthISO: String? = nil,
         activeCategoryName: String? = nil,
         activeFriendName: String? = nil,
+        activePeriodPresetRaw: String? = nil,
+        activeStartISO: String? = nil,
+        activeEndISO: String? = nil,
+        activeTransactionTypeRaw: String? = nil,
+        activePaymentMethodRaw: String? = nil,
+        activeOperationRaw: String? = nil,
+        previousMonthISO: String? = nil,
+        previousPeriodPresetRaw: String? = nil,
+        previousStartISO: String? = nil,
+        previousEndISO: String? = nil,
+        previousPeriodLabel: String? = nil,
+        lastLargestExpenseNote: String? = nil,
+        lastLargestExpenseAmount: Decimal? = nil,
         recentGoalTitles: [String] = [],
         planningAssumptions: AIPlanningAssumptions = .none,
         verifiedFactBullets: [String] = [],
@@ -922,6 +1033,19 @@ nonisolated struct AIConversationMemorySummary: Codable, Equatable, Sendable {
         self.activeMonthISO = activeMonthISO
         self.activeCategoryName = activeCategoryName
         self.activeFriendName = activeFriendName
+        self.activePeriodPresetRaw = activePeriodPresetRaw
+        self.activeStartISO = activeStartISO
+        self.activeEndISO = activeEndISO
+        self.activeTransactionTypeRaw = activeTransactionTypeRaw
+        self.activePaymentMethodRaw = activePaymentMethodRaw
+        self.activeOperationRaw = activeOperationRaw
+        self.previousMonthISO = previousMonthISO
+        self.previousPeriodPresetRaw = previousPeriodPresetRaw
+        self.previousStartISO = previousStartISO
+        self.previousEndISO = previousEndISO
+        self.previousPeriodLabel = previousPeriodLabel
+        self.lastLargestExpenseNote = lastLargestExpenseNote
+        self.lastLargestExpenseAmount = lastLargestExpenseAmount
         self.recentGoalTitles = recentGoalTitles
         self.planningAssumptions = planningAssumptions
         self.verifiedFactBullets = verifiedFactBullets
@@ -937,6 +1061,19 @@ nonisolated struct AIConversationMemorySummary: Codable, Equatable, Sendable {
         self.activeMonthISO = try container.decodeIfPresent(String.self, forKey: .activeMonthISO)
         self.activeCategoryName = try container.decodeIfPresent(String.self, forKey: .activeCategoryName)
         self.activeFriendName = try container.decodeIfPresent(String.self, forKey: .activeFriendName)
+        self.activePeriodPresetRaw = try container.decodeIfPresent(String.self, forKey: .activePeriodPresetRaw)
+        self.activeStartISO = try container.decodeIfPresent(String.self, forKey: .activeStartISO)
+        self.activeEndISO = try container.decodeIfPresent(String.self, forKey: .activeEndISO)
+        self.activeTransactionTypeRaw = try container.decodeIfPresent(String.self, forKey: .activeTransactionTypeRaw)
+        self.activePaymentMethodRaw = try container.decodeIfPresent(String.self, forKey: .activePaymentMethodRaw)
+        self.activeOperationRaw = try container.decodeIfPresent(String.self, forKey: .activeOperationRaw)
+        self.previousMonthISO = try container.decodeIfPresent(String.self, forKey: .previousMonthISO)
+        self.previousPeriodPresetRaw = try container.decodeIfPresent(String.self, forKey: .previousPeriodPresetRaw)
+        self.previousStartISO = try container.decodeIfPresent(String.self, forKey: .previousStartISO)
+        self.previousEndISO = try container.decodeIfPresent(String.self, forKey: .previousEndISO)
+        self.previousPeriodLabel = try container.decodeIfPresent(String.self, forKey: .previousPeriodLabel)
+        self.lastLargestExpenseNote = try container.decodeIfPresent(String.self, forKey: .lastLargestExpenseNote)
+        self.lastLargestExpenseAmount = try container.decodeIfPresent(Decimal.self, forKey: .lastLargestExpenseAmount)
         self.recentGoalTitles = try container.decodeIfPresent([String].self, forKey: .recentGoalTitles) ?? []
         self.planningAssumptions = try container.decodeIfPresent(AIPlanningAssumptions.self, forKey: .planningAssumptions) ?? .none
         self.verifiedFactBullets = try container.decodeIfPresent([String].self, forKey: .verifiedFactBullets) ?? []

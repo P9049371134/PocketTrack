@@ -267,7 +267,7 @@ struct PersistenceSafetyTests {
         let newAvatarData = try makeSyntheticImageData(width: 80, height: 80)
         let oldAvatarName = try env.attachments.saveImageData(oldAvatarData, kind: .friendProfile)
 
-        let friend = Friend(name: "Aarav", phoneNumber: "5550100001", note: "Study Group", profilePhotoFilename: oldAvatarName)
+        let friend = Friend(name: "Aarav", phoneNumber: "9000000001", note: "College", profilePhotoFilename: oldAvatarName)
         env.context.insert(friend)
         let personalTx = Transaction(amount: 600, type: .expense, paymentMethod: .upi, category: nil, note: "Personal bill")
         env.context.insert(personalTx)
@@ -318,8 +318,8 @@ struct PersistenceSafetyTests {
 
         #expect(editFriendVM.save(in: env.context) == false)
         #expect(friend.name == "Aarav")
-        #expect(friend.phoneNumber == "5550100001")
-        #expect(friend.note == "Study Group")
+        #expect(friend.phoneNumber == "9000000001")
+        #expect(friend.note == "College")
         #expect(friend.profilePhotoFilename == oldAvatarName)
         #expect(env.attachments.fileExists(filename: oldAvatarName))
 

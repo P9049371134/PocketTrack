@@ -178,7 +178,9 @@ struct AIModelDiagnosticsView: View {
                 }
             }
         }
-        .background(AppTheme.screenBackground)
+        .scrollContentBackground(.hidden)
+        .background(EmeraldFlowBackdrop())
+        .hidesFloatingEmeraldOrb()
         .navigationTitle("AI Diagnostics")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

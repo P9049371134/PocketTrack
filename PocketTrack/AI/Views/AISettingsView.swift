@@ -121,7 +121,9 @@ struct AISettingsView: View {
                 }
             }
         }
-        .background(AppTheme.screenBackground)
+        .scrollContentBackground(.hidden)
+        .background(EmeraldFlowBackdrop())
+        .hidesFloatingEmeraldOrb()
         .navigationTitle("PocketTrack AI Settings")
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Delete all AI conversations and summaries?", isPresented: $isConfirmingDeleteAllChats, titleVisibility: .visible) {

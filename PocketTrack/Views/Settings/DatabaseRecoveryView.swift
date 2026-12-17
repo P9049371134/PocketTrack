@@ -92,7 +92,7 @@ struct DatabaseRecoveryView: View {
                 }
                 .padding(16)
             }
-            .background(AppTheme.screenBackground)
+            .background(EmeraldFlowBackdrop())
             .navigationTitle("Storage Recovery")
             .navigationBarTitleDisplayMode(.inline)
             .fileExporter(

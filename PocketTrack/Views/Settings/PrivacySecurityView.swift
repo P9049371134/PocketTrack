@@ -119,7 +119,9 @@ struct PrivacySecurityView: View {
                 .padding(.vertical, 4)
             }
         }
-        .background(AppTheme.screenBackground)
+        .scrollContentBackground(.hidden)
+        .background(EmeraldFlowBackdrop())
+        .hidesFloatingEmeraldOrb()
         .navigationTitle("App Lock & Privacy")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

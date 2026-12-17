@@ -7,9 +7,9 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>PocketTrack uses Face ID to protect access to your personal financial records and budgets.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>PocketTrack uses the microphone only when you tap voice dictation inside PocketTrack AI to transcribe your prompt on-device.</string>
+	<string>PocketTrack uses the microphone only when you start Voice Capture or tap voice dictation inside PocketTrack Intelligence to transcribe speech on-device.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>PocketTrack uses on-device speech recognition when you dictate prompts into PocketTrack AI.</string>
+	<string>PocketTrack uses on-device speech recognition when you capture voice transactions or dictate prompts into PocketTrack Intelligence.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -1,164 +1,239 @@
 # PocketTrack
+### Private finances. On-device intelligence.
 
-**PocketTrack** is a native, offline-first personal finance and friend-ledger iOS application built with **SwiftUI**, **SwiftData**, and an **on-device local LLM agent powered by `llama.cpp`**.
+PocketTrack is a native, offline-first iOS personal finance application combining intelligent expense tracking, interactive financial analytics and on-device large language models.
 
-Designed specifically around **INR (`₹`)** workflows, PocketTrack keeps personal cashflow strictly separated from shared friend balances, provides offline Vision OCR receipt scanning and multilingual natural-language entry, and includes a private on-device AI assistant that runs entirely without cloud APIs.
-
----
-
-## Key Features
-
-### Personal Cashflow & Budgeting
-- **Personal Income & Expense Tracking:** Strict `Decimal`-based accounting (`INRFormatter`, `DecimalAmountParser`) with UPI vs. Cash payment-method tracking.
-- **Custom Category System:** Pre-seeded categories plus custom creation, editing, 75+ searchable SF Symbols, custom colors, drag-to-reorder sorting, archiving, restoration, and dual Expense/Income categorization.
-- **Monthly & Category Budgets:** Overall monthly and per-category spending limits with on-device **80% and 100%** local threshold notifications.
-- **Visual Analytics (`Swift Charts`):** Daily, weekly, monthly, and custom period breakdowns across categories, income vs. expense comparisons, and UPI/Cash rails.
-
-### Friend Ledger Isolation
-- Track lending, borrowing, settlements, and repayments (`Receivable`, `Payable`, `Repayment From Friend`, `Repayment To Friend`) separately from personal income and expenses so loans never distort spending totals or budgets.
-- Supports partial repayments, optional excess-as-advance behavior, avatars, and isolated CSV exports.
-
-### Intelligent Offline Entry
-- **Offline Receipt & UPI Screenshot Scanner (`Vision` & `VisionKit`):** On-device OCR parses merchants, amounts, dates, invoice numbers, and payment methods from physical receipts (`VNDocumentCameraViewController`) or Photos, suggests categories from historical patterns, detects duplicates, and opens an editable review sheet without ever auto-saving.
-- **Smart Natural-Language Entry (`Smart Add`):** Offline phrase parser supporting English, Romanized Hindi, and Romanized Marathi (e.g., *"Spent 250 on lunch using UPI"*, *"Gave friend 500 as a loan"*) that builds reviewable personal or friend-ledger drafts.
-
-### Fully Offline AI Financial Assistant (`PocketTrack AI`)
-- **Genuine On-Device Inference (`llama.cpp`):** Runs quantized `.gguf` open-weight models directly on iPhone (Metal GPU acceleration on physical Apple Silicon devices with automatic CPU fallback).
-- **Tool-Calling Agent Architecture (`AIAgentController`, `AIRequestRouter`):** Resolves natural-language financial queries, multi-step planning scenarios, category inventories, spending anomaly checks, recurring charge detection, native Swift Charts generation, and savings forecasts.
-- **Deterministic Grounding & Guardrails (`AIResponseValidator`):** Reconciles generated financial numbers against queried SwiftData tool results, enforces exact `Net Cashflow = Income - Expenses` invariants, distinguishes recorded actuals from hypothetical forecasts, and suppresses ungrounded outputs.
-- **Long-Context & Three-Layer Memory:** Architecture-aware KV-cache estimation (Gated DeltaNet hybrid vs. dense transformer), Q8_0/F16 cache precision, progressive device calibration (`2K–32K`), prefix-cache reuse, BM25 history retrieval, and progressive conversation summarization.
-- **Atomic Draft Confirmations:** Draft transactions or monthly budget proposals created by the AI always require explicit user confirmation and record an atomic `AICommittedActionRecord` inside SwiftData.
-
-### Native iOS Integrations & Security
-- **Home Screen & Lock Screen Widgets (`WidgetKit`):** Six native widgets powered by shared App Group snapshots with configurable privacy controls to hide amounts on Lock/Home screens.
-- **Siri & Apple Shortcuts (`AppIntents`):** Quick Add, Smart Add, and confirmed logging workflows plus deep-link routing (`pockettrack://`).
-- **Biometric & Encrypted Data Protection:** Face ID / device passcode app lock (`LocalAuthentication`), app-switcher privacy overlay, and password-protected **AES-GCM + PBKDF2** encrypted JSON backups with relationship-graph validation, restore previews, and duplicate prevention.
+[![Swift](https://img.shields.io/badge/Swift-5.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
+[![SwiftUI](https://img.shields.io/badge/UI-SwiftUI_%2B_Metal-0A84FF?style=flat-square)](https://developer.apple.com/xcode/swiftui/)
+[![Platform](https://img.shields.io/badge/iOS-27.2_SDK-1C1C1E?style=flat-square&logo=apple)](https://developer.apple.com/ios/)
+[![Version](https://img.shields.io/badge/Version-3.0.0-10B981?style=flat-square)](./RELEASE_NOTES_v3.0.md)
+[![Offline AI](https://img.shields.io/badge/AI-100%25_On--Device_GGUF-059669?style=flat-square)](#-on-device-ai-architecture)
+[![Privacy](https://img.shields.io/badge/Privacy-Zero_Cloud_%C2%B7_Local_Only-065F46?style=flat-square)](#-privacy-and-security)
 
 ---
 
-## Screenshots (Synthetic Sample Data)
+## 1. Overview
 
-All screenshots below were captured on iOS Simulator using purely synthetic sample records:
+PocketTrack is built from the ground up for people who want deep visibility into their personal finances without sending bank amounts, receipts, friend balances, or financial questions to external servers.
 
-| Home (Dark) | Home (Light) | Reports | PocketTrack AI |
-| :---: | :---: | :---: | :---: |
-| ![Home Dark](docs/screenshots/home_dark.png) | ![Home Light](docs/screenshots/home_light.png) | ![Reports Dark](docs/screenshots/reports_dark.png) | ![PocketTrack AI](docs/screenshots/ai_assistant_dark.png) |
+Every ledger entry, receipt scan, multilingual voice capture, chart aggregation, password-encrypted backup, and LLM reasoning pass executes locally inside the app sandbox using `Decimal` financial arithmetic and isolated personal-vs-friend accounting.
 
----
-
-## Technology Stack
-
-- **UI & Visualization:** SwiftUI, Swift Charts, PhotosUI, VisionKit
-- **Persistence:** SwiftData (strictly local store; CloudKit disabled)
-- **On-Device ML & Vision:** Local `LlamaRuntime` Swift package wrapping `llama.cpp` (`XCFramework` supporting `ios-arm64`, `ios-arm64_x86_64-simulator`, `macos-arm64_x86_64`), Apple Vision (`VNRecognizeTextRequest`)
-- **System Integration:** WidgetKit, AppIntents, UserNotifications, Speech / AVFoundation (on-device dictation)
-- **Security:** `CryptoKit` (AES-GCM encrypted backups), `LocalAuthentication` (Face ID / passcode)
+> **Screenshots:** V3 screenshots will be supplied manually separately. Legacy V2 screenshots have been removed so the repository reflects the current Emerald Intelligence interface accurately.
 
 ---
 
-## Offline AI Architecture
+## 2. What's New in V3
 
-```
-User Prompt
-   │
-   ▼
-AIRequestRouter ──► General / Chat Mode ──► Isolated General Prompt (No DB Read)
-   │
-   ▼ Financial / Planning Intent (requires permission & unlocked app)
-AIToolRegistry (SwiftData Queries · Forecasting · Planning · Native Charts)
-   │
-   ▼ Authoritative Grounding Facts + Calibrated Budget (AIContextBuilder)
-LlamaCppEngine (Metal / CPU · Qwen 3.5 Hybrid or Dense GGUF)
-   │
-   ▼
-AIResponseValidator (Numeric Reconciliation · Sign Check · Chart Deduplication)
-   │
-   ▼
-Rendered Narrative + Interactive Charts + Explicit-Confirm Draft Cards
+PocketTrack `3.0` (**Emerald Intelligence**, Build `3`) introduces a ground-up visual, analytical, voice, and AI reliability overhaul:
+
+- **Emerald Intelligence Design & EmeraldPocket Identity:** Dark-first Midnight Canvas (`#070B12`) with Warm Porcelain Light Mode (`#F5F4F0`), adaptive SF Pro and serif editorial typography, `EmeraldPocket` standard/dark/tinted app icons, and centered adaptive `LaunchScreen.storyboard`.
+- **Emerald Plasma & Emerald Silk:** Procedural Metal fragment shader (`EmeraldPlasmaMetalRenderer`), layered `EmeraldSilkView`, floating quick-action **Emerald Orb** with quarter-circle radial menu, and 7-state Intelligence Core (`EmeraldCoreView`) with adaptive `30 / 24 / 12 FPS` and static thermal/power scaling.
+- **Interactive Reports & Spending Rhythm Calendar:** Interactive `SectorMark` spending ring, scrubbable daily & cumulative Swift Charts, period-over-period fairness guards, **Spending Rhythm** heatmap calendar, and `Explore with Intelligence` context handoffs.
+- **Multilingual Voice Capture & Atomic Multi-Transaction Extraction:** On-device speech capture supporting English, Indian numbering (`lakh`, `crore`, `paise`), Hindi/Hinglish, and Romanized Marathi numbers, parsing multiple transactions from a single utterance and committing them atomically.
+- **Hardened Offline AI & Security:** Scoped conversation/generation cancellation, sharper semantic financial tool routing, App Lock gating across background App Intents, and hardened CSV formula neutralization.
+
+---
+
+## 3. Key Features
+
+- **Personal Income & Expense Ledger:** Pure `Decimal` totals (`Net Cashflow = Personal Income − Personal Expenses`), UPI vs. Cash tracking, receipt attachments with pinch-to-zoom, and archived-category history preservation.
+- **Isolated Friend Ledger & Settlements:** Tracks receivables, payables, partial/full repayments, and advances completely outside personal spending totals and budgets.
+- **Overall & Category Monthly Budgets:** Live spent, remaining, daily-allowance projections, and on-device `80%` / `100%` local notifications.
+- **Unified Quick & Smart Entry:** One-tap Quick Add, natural-language Smart Add, Vision receipt OCR review, Voice Capture batch review, and explicit-confirm AI drafts.
+- **Native iOS Ecosystem:** Six WidgetKit Home & Lock Screen widgets, App Intents & Siri Shortcuts (`pockettrack://`), Face ID / passcode App Lock, App Switcher privacy shielding, and formula-safe CSV exports.
+
+---
+
+## 4. On-Device AI Architecture
+
+`PocketTrack` embeds local `llama.cpp` via the local `LlamaRuntime` Swift package (`Packages/LlamaRuntime`). Queries are routed deterministically before any LLM token generation occurs:
+
+```mermaid
+flowchart TD
+    U["User Prompt / Reports Shortcut"] --> R["AIRequestRouter & Semantic Query Resolver"]
+    R -->|"Greeting or Chat Mode"| G["Isolated General Conversation (No DB Access)"]
+    R -->|"Financial / Planning Intent"| P{"Privacy & App Lock Check"}
+    P -->|"Locked or Financial Access Off"| B["Explicit Blocked Notice"]
+    P -->|"Authorized"| T["AIToolRegistry (SwiftData Decimal Aggregations & Charts)"]
+    T -->|"Verified JSON Snapshot"| C["AIContextBuilder & Token Budgeting"]
+    C -->|"Optional Synthesis"| E["LlamaCppEngine (Metal / CPU · Qwen / Llama GGUF)"]
+    E --> V["AIResponseValidator (Numeric & Grounding Check)"]
+    V --> O["Reply + Native Swift Charts + Explicit-Confirm Drafts"]
 ```
 
 ---
 
-## Privacy & Security Design
+## 5. Privacy and Security
 
-- **100% Offline Core:** Zero third-party analytics SDKs, zero tracking domains (`PrivacyInfo.xcprivacy`), and zero external AI API keys. Network access is used solely if the user explicitly initiates an optional GGUF model download in Setup.
-- **Granular AI Boundaries:** Users can toggle financial data access, draft preparation, biometric unlock requirements, ephemeral chats, and diagnostic exports. Diagnostic logs strip raw merchants, amounts, and account metadata.
-- **Safe Persistence:** Failed database saves roll back pending inserts without deleting or resetting user databases, and attachment cleanup aborts if reference queries fail.
-
----
-
-## Developer Setup & Installation
-
-### Requirements
-- **Xcode:** Xcode with iOS 27.2 SDK (matching `IPHONEOS_DEPLOYMENT_TARGET = 27.2` in `PocketTrack.xcodeproj/project.xcproj`).
-- **Apple Device:** Physical iPhone with Apple Silicon (6 GB+ RAM recommended for 2B–4B GGUF models; Metal offload runs on physical hardware, while Simulator falls back cleanly to CPU).
-
-### Configuring Signing, Bundle IDs & App Groups
-Personal signing configuration and bundle identifiers have been removed from this public repository. Before running on a physical device or using WidgetKit App Groups:
-
-1. Open `PocketTrack.xcodeproj` in Xcode.
-2. Replace `com.example.PocketTrack` (`com.example.PocketTrack.widgets`, `com.example.PocketTrack.ailab`) with your own unique reverse-DNS bundle identifiers across:
-   - Target build settings in `PocketTrack.xcodeproj/project.xcproj`
-   - `Info.plist` (`CFBundleURLName`) and `Info-AILab.plist`
-   - `PocketTrack/Shared/AppRuntimeIdentity.swift`
-   - `PocketTrack/Shared/WidgetSharedConfiguration.swift`
-3. Replace `group.com.example.PocketTrack` with your own registered **App Group** identifier in:
-   - `PocketTrack/PocketTrack.entitlements`
-   - `PocketTrackWidgets/PocketTrackWidgets.entitlements`
-   - `PocketTrack/Shared/WidgetSharedConfiguration.swift`
-4. Select your **Apple Development Team** under **Signing & Capabilities** for `PocketTrack`, `PocketTrackWidgets`, and (optionally) `PocketTrack AI Lab`.
-
-### Schemes
-- **`PocketTrack`**: Main application, WidgetKit extension, and unit test host (`PocketTrackTests`).
-- **`PocketTrack AI Lab`**: Isolated sandbox target with separate storage (`ailab.store`), separate defaults suite, and no App Group entitlement so experiments never touch production records.
+- **100% Offline Core:** Zero third-party analytics SDKs, zero advertising identifiers (`PrivacyInfo.xcprivacy`), and zero external AI API keys. Network requests happen *only* if you explicitly trigger a curated GGUF model download inside local model settings.
+- **AES-256-GCM Encrypted Backups:** Password-protected backups derive keys using **PBKDF2-HMAC-SHA256** (`310,000` default iterations) with AEAD authentication, graph consistency validation, attachment path traversal checks, and full rollback on failure.
+- **Biometric App Lock & Switcher Shield:** `LocalAuthentication` protects in-app screens, covers sensitive balances on background/app-switcher transitions, stops microphone capture cleanly, unloads active LLM memory, and gates background Shortcuts execution (`LogTransactionIntent`, `FriendAppEntityQuery`).
+- **Privacy Masking & Sanitized Diagnostics:** Toggle global balance masking (`₹••••`) across views and charts; AI diagnostic exports strip prompts, notes, merchant names, and monetary figures.
 
 ---
 
-## Model Download & Import Instructions
+## 6. Emerald Intelligence Design System
 
-PocketTrack **does not bundle `.gguf` weights** inside the repository. After launching the app, open **PocketTrack AI → Offline Model Setup**:
-
-1. **Recommended everyday model:** `Qwen 3.5 2B Instruct` (`Qwen3.5-2B-Q4_K_M.gguf`, ~1.28 GB) — hybrid Gated DeltaNet architecture supporting `8K–16K` context efficiently on 6 GB iPhones.
-2. **Higher-reasoning dense alternative:** `Qwen 3 4B Instruct (2507)` (`Qwen3-4B-Instruct-2507-Q4_K_M.gguf`, ~2.50 GB) — recommended at `2K–4K` context on 6 GB devices.
-3. **Additional curated options:** `Qwen 3 1.7B Q8_0` and `Llama 3.2 3B Instruct Q4_K_M` (check upstream Hugging Face repositories in `AIModelCatalog.swift`).
-
-You can either download curated weights inside the app (verified via **SHA-256** and GGUF header inspection) or import a local `.gguf` file from the iOS Files app. Always review and comply with the upstream model license (e.g., Apache 2.0 for Qwen models, Meta Llama 3.2 Community License for Llama 3.2).
+- **Dual Art-Directed Palettes:** Midnight Navy & Emerald (`#34D399`) Dark Mode paired with Warm Porcelain (`#F5F4F0`) Light Mode, customizable in **Settings → Appearance & Motion** (`Emerald Silk`, `Midnight Aurora`, or `Aurora Silk`).
+- **Adaptive Rendering Engine:** `AmbientMotionGate` and `EmeraldPlasmaPolicy` automatically scale visual frame rates (`30 FPS` nominal, `24 FPS` fair thermal, `12 FPS` serious thermal, `static` on critical thermal, Reduce Motion, Low Power Mode, or background) without impeding 60Hz scroll and gesture responsiveness.
 
 ---
 
-## Running Tests
+## 7. Voice Capture Examples
 
-Run deterministic unit tests (excluding the long-running real-model benchmark that requires external `.gguf` weights):
+Voice Capture uses Apple's on-device Speech recognizer (`requiresOnDeviceRecognition = true`) paired with `SpokenNumberNormalizer` and `VoiceTransactionExtractor`:
+
+| Spoken Utterance | Extracted Structured Preview |
+| :--- | :--- |
+| *"I spent hundred rupees on tea"* | Expense · `₹100` · Food & Dining |
+| *"I spent one hundred on food and fifty on petrol"* | 1. Expense `₹100` (Food & Dining) · 2. Expense `₹50` (Transport) |
+| *"Maine petrol ke liye do sau rupaye diye"* | Expense · `₹200` · Transport |
+| *"Mi shambhar rupaye tea var kharch kele"* | Expense · `₹100` · Food & Dining |
+| *"Received two fifty from a friend"* | Flags `"two fifty"` uncertainty (`250` vs `2.50`) for review before saving |
+
+All extracted rows open in an editable review sheet and persist inside a single atomic `ModelContext.save()` transaction—never auto-saving partial speech results.
+
+---
+
+## 8. Receipt Scanning
+
+- Powered offline by Apple Vision (`VNRecognizeTextRequest`, accurate level) and VisionKit document scanning (`VNDocumentCameraViewController`) plus Photos library import.
+- Parses receipt totals, merchants, dates, UPI/Cash methods, and blocked/failed payment status warnings into an editable confirmation draft with historical category suggestions.
+
+---
+
+## 9. Financial Analytics
+
+- **Interactive Category Spending Ring:** Tap segments to isolate categories, inspect exact amounts and shares, and drill into matching transactions.
+- **Spending Rhythm Heatmap:** Visualizes daily spending intensity (`No-spend days`, `Highest day`, `Average daily spend`, and `Weekday vs. Weekend` split) while excluding future dates from completed no-spend counts.
+- **Period Comparison Discipline:** Incomplete elapsed windows (e.g., Dec 1–17 vs. Nov 1–17) compare matching day spans without fabricating percentage changes on zero-spending baselines.
+
+---
+
+## 10. Technology Stack
+
+- **Frameworks & UI:** SwiftUI, `@Observable`, Swift Charts, Metal / MetalKit, PhotosUI, VisionKit
+- **Persistence & Security:** SwiftData (`cloudKitDatabase: .none`), CryptoKit (`AES.GCM`), CommonCrypto (`PBKDF2`), LocalAuthentication
+- **On-Device ML & Media:** Local `LlamaRuntime` package (`llama.xcframework`), Vision, Speech (`SFSpeechRecognizer`), AVFAudio (`AVAudioEngine`)
+- **Extensions & Testing:** WidgetKit (`PocketTrackWidgets`), AppIntents, UserNotifications, Swift Testing (`@Suite` / `@Test`)
+
+---
+
+## 11. Project Architecture
+
+- `PocketTrack/` — Main iOS app sources (`Models`, `Services`, `ViewModels`, `Views`, `Theme`, `AppIntents`, `Shared`, `AI/`)
+- `PocketTrackWidgets/` — Six WidgetKit Home Screen and Lock Screen widgets sharing `PocketTrack/Shared/`
+- `PocketTrackAILab/` — Isolated sandbox entitlements for `PocketTrack AI Lab`
+- `PocketTrackTests/` — Deterministic unit, persistence, security, reports, voice, widget, and AI lifecycle test suites
+- `Packages/LlamaRuntime/` — Local Swift package wrapping `llama.xcframework` (`ios-arm64`, `ios-arm64_x86_64-simulator`, `macos-arm64_x86_64`)
+
+---
+
+## 12. Requirements
+
+- **macOS & Xcode:** Xcode supporting iOS SDK `27.2` (matching `IPHONEOS_DEPLOYMENT_TARGET = 27.2` in `PocketTrack.xcodeproj/project.xcproj`).
+- **Apple Silicon Device:** Recommended physical iPhone with `6 GB+` RAM for smooth `2B–4B` local GGUF inference. Metal GPU offload runs on physical hardware; iOS Simulator uses CPU execution.
+- **Apple Developer Account:** Optional for Simulator builds; required only for installing on physical hardware or enabling shared App Group widgets.
+
+---
+
+## 13. Installation
+
+1. Clone this repository:
+   ```bash
+   git clone https://github.com/P9049371134/PocketTrack.git
+   cd PocketTrack
+   ```
+2. Open `PocketTrack.xcodeproj` in Xcode.
+3. Wait for Xcode to resolve the local `Packages/LlamaRuntime` Swift package automatically.
+4. Select the **`PocketTrack`** scheme and an iOS Simulator destination (e.g., `iPhone 17`), then press **Cmd + R**.
+
+---
+
+## 14. Xcode Signing Configuration
+
+All personal signing team IDs and reverse-DNS bundle identifiers have been replaced with generic `com.example.*` placeholders in the public repository.
+
+- **Simulator Builds:** Build and run out of the box without any personal Apple Developer Team selected.
+- **Physical Device Builds:** Update identifiers across these locations before signing with your own Apple Development Team:
+  1. `PocketTrack.xcodeproj/project.xcproj`: Replace `com.example.PocketTrack`, `com.example.PocketTrack.widgets`, `com.example.PocketTrack.ailab`, `com.example.PocketTrackTests`, and set your `DEVELOPMENT_TEAM`.
+  2. `Info.plist` & `Info-AILab.plist`: Update `CFBundleURLName` (`com.example.PocketTrack.quickadd` / `com.example.PocketTrack.ailab.quickadd`).
+  3. `PocketTrack/Shared/AppRuntimeIdentity.swift` & `WidgetSharedConfiguration.swift`: Match your custom bundle IDs and App Group identifier.
+  4. **URL Scheme Collision Note:** Custom schemes `pockettrack://` and `pockettracklab://` are kept functional out of the box. If you redistribute another app alongside PocketTrack on the same device, change `CFBundleURLSchemes` and `AppRuntimeIdentity.urlScheme` to unique schemes to avoid OS URL-routing collisions.
+
+---
+
+## 15. Widget and App Group Setup
+
+To share live aggregate snapshots between the app and `PocketTrackWidgets` on a physical device:
+
+1. Register a unique App Group in your Apple Developer portal (replacing `group.com.example.PocketTrack`).
+2. Update `com.apple.security.application-groups` inside `PocketTrack/PocketTrack.entitlements` and `PocketTrackWidgets/PocketTrackWidgets.entitlements`.
+3. Update `WidgetSharedConfiguration.appGroupIdentifier` in `PocketTrack/Shared/WidgetSharedConfiguration.swift`.
+
+---
+
+## 16. Local AI Model Setup
+
+No `.gguf` weights are bundled in this repository. After launching PocketTrack:
+
+1. Navigate to **Settings → PocketTrack Intelligence → Manage Local Models** (or open Setup inside the **AI** tab).
+2. Download a curated open-weight model over HTTPS or import a `.gguf` file via the iOS Files app:
+   - **`Qwen 3.5 2B Instruct`** (`Qwen3.5-2B-Q4_K_M.gguf`, ~1.28 GB) — recommended hybrid DeltaNet model supporting `8K–16K` context efficiently on `6 GB` RAM devices.
+   - **`Qwen 3 4B Instruct (2507)`** (`Qwen3-4B-Instruct-2507-Q4_K_M.gguf`, ~2.50 GB) — dense higher-reasoning model (`2K–4K` recommended on `6 GB` iPhones).
+   - **Additional references in `AIModelCatalog.swift`:** `Qwen 3 1.7B Q8_0` and `Llama 3.2 3B Instruct Q4_K_M`.
+3. Curated downloads verify **SHA-256** checksums before activation. Always review and comply with each upstream model's license.
+
+---
+
+## 17. Running Tests
+
+Execute the deterministic test suites sequentially on an iOS Simulator:
 
 ```bash
 xcodebuild test \
   -project PocketTrack.xcodeproj \
   -scheme PocketTrack \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
-  -skip-testing:PocketTrackTests/PocketTrackAIRealInferenceTests
+  -jobs 4 \
+  -parallel-testing-enabled NO \
+  -maximum-concurrent-test-simulator-destinations 1 \
+  -skip-testing:PocketTrackTests/PocketTrackAIRealInferenceTests \
+  -skip-testing:PocketTrackTests/PerformanceBenchmarkTests \
+  -skip-testing:PocketTrackTests/Phase821UIVerificationTests/renderPhase821SimulatorScreenshotsWhenRequested
 ```
 
-To optionally run `PocketTrackAIRealInferenceTests`, supply your local model path via `POCKETTRACK_EVAL_MODEL_PATH=/path/to/Qwen3.5-2B-Q4_K_M.gguf`.
+To optionally run `PocketTrackAIRealInferenceTests` against your own local model weights, set `POCKETTRACK_EVAL_MODEL_PATH=/path/to/Qwen3.5-2B-Q4_K_M.gguf`.
 
 ---
 
-## Supported Functionality & Known Limitations
+## 18. Known Limitations
 
-- **Supported Currency & Locales:** Optimized for INR (`₹`) formatting (`en_IN` grouping) and English / Romanized Hindi / Romanized Marathi transaction phrasing.
-- **Hardware Memory Limits:** On 6 GB iOS devices, iOS Jetsam limits constrain simultaneous allocations; Qwen 3.5 2B (`Q8_0` KV cache at `8K` balanced profile) is tuned for sustained responsiveness, whereas dense 4B models require stricter context caps (`2K–4K`).
-- **Simulator Inference:** Apple Simulator lacks physical Metal GPU parity for hybrid `llama.cpp` graphs; PocketTrack automatically falls back to CPU on Simulator.
-- **OCR Accuracy:** Offline Apple Vision OCR performs cleanly on printed receipts and clear UPI payment screenshots, while handwritten or heavily skewed receipts may require manual review before saving.
-
----
-
-## Third-Party Acknowledgments
-
-- **[llama.cpp](https://github.com/ggml-org/llama.cpp)** (`ggml-org/llama.cpp`) — Local inference engine packaged in `Packages/LlamaRuntime` (`llama.xcframework`). Copyright (c) 2023–2026 The ggml authors. Licensed under the **MIT License** ([`Packages/LlamaRuntime/LICENSE`](Packages/LlamaRuntime/LICENSE)).
-- **Curated Open-Weight Model References** (`Qwen3.5-2B`, `Qwen3-4B-Instruct-2507`, `Qwen3-1.7B`, `Llama-3.2-3B-Instruct`) — Referenced by URL only for user-initiated download or local `.gguf` import; weights are not distributed with this repository.
+- **Regional Formatting Defaults:** Focused on INR (`₹`, `en_IN` grouping) and English / Hinglish / Romanized Marathi transaction expressions.
+- **On-Device Memory Constraints:** Running `4B+` GGUF models alongside complex UI sessions on `6 GB` devices can trigger iOS thermal/memory guards; PocketTrack automatically caps contexts or unloads idle models to avoid Jetsam crashes.
+- **Offline Speech Assets:** On-device Speech Recognition requires the selected iOS dictation locale pack (such as `en-IN`) to be downloaded on the device.
+- **Backup Scope:** Encrypted JSON backups preserve financial records, categories, friends, friend ledger entries, budgets, and JPEG attachments, and intentionally omit downloaded `.gguf` weights, AI chat history, and app `UserDefaults`.
 
 ---
 
-## Copyright & Licensing Status
+## 19. Feedback and Issue Reporting
 
-- **Third-Party Runtime (`Packages/LlamaRuntime`):** MIT License (`Copyright (c) 2023-2026 The ggml authors`) — see [`Packages/LlamaRuntime/LICENSE`](Packages/LlamaRuntime/LICENSE).
-- **PocketTrack Application Source Code:** No open-source license has been assigned yet (**All Rights Reserved** pending author license selection).
+I built PocketTrack to explore how private, on-device AI can improve everyday personal finance. I would love to hear your feedback on the interface, performance, offline AI capabilities and overall experience.
+
+If you find a bug or have a feature suggestion, please open a GitHub issue.
+
+- **Contribute:** See [`CONTRIBUTING.md`](./CONTRIBUTING.md) before opening pull requests.
+- **Security Issues:** Never file public issues for vulnerabilities or attach real financial records—use **GitHub Private Vulnerability Reporting** detailed in [`SECURITY.md`](./SECURITY.md).
+
+---
+
+## 20. Third-Party Licenses
+
+- **`llama.cpp` Runtime (`Packages/LlamaRuntime`):** Copyright (c) 2023–2026 The ggml authors. Licensed under the **MIT License** — full notice preserved in [`Packages/LlamaRuntime/LICENSE`](Packages/LlamaRuntime/LICENSE).
+- **Upstream Model References:** `Qwen3.5-2B`, `Qwen3-4B-Instruct-2507`, and `Qwen3-1.7B` are published under the Apache 2.0 License; `Llama-3.2-3B-Instruct` is published under the Llama 3.2 Community License. PocketTrack is an independent project and is not affiliated with Apple, OpenAI, Hugging Face, Alibaba/Qwen, Meta, or ggml authors.
+
+---
+
+## 21. Application Copyright
+
+All PocketTrack application source code, UI designs, custom shaders, and branding assets outside third-party dependencies remain **Copyright © 2026 PocketTrack Author. All Rights Reserved.** No general open-source license grant or commercial redistribution right is conveyed by this public developer release unless explicitly granted in writing.

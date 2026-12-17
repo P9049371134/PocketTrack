@@ -1,0 +1,44 @@
+name: UI / UX Feedback
+description: Share feedback on Emerald Intelligence visual design, Dynamic Type, accessibility, or motion responsiveness.
+title: "[UI/UX]: "
+labels: ["ui-ux", "feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy Warning:** If attaching screenshots or recordings, ensure only synthetic sample data appears—never upload real balances, friend names, or receipts.
+  - type: dropdown
+    id: appearance
+    attributes:
+      label: Appearance & Accessibility Settings
+      multiple: true
+      options:
+        - Dark Mode
+        - Light Mode (Warm Porcelain)
+        - Reduce Motion
+        - Reduce Transparency
+        - Large Dynamic Type / Accessibility Size
+        - VoiceOver
+    validations:
+      required: false
+  - type: input
+    id: versions
+    attributes:
+      label: Device Model, iOS, Xcode & App Version
+      placeholder: "e.g., iPhone 15 Plus, iOS 27.2, Xcode 27.2, PocketTrack 3.0 (3)"
+    validations:
+      required: true
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Screen & Experience Feedback
+      description: Describe the screen, visual overlap, readability, typography, or animation behavior.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy Confirmation
+      options:
+        - label: I confirm any text or media contains NO real financial records, receipts, or personal information.
+          required: true

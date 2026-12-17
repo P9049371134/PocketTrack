@@ -91,7 +91,7 @@ struct SmartAddView: View {
                 .padding(.bottom, AppTheme.Spacing.lg)
                 .animation(AppMotion.snappy(reduceMotion), value: viewModel.parseResult != nil)
             }
-            .background(AppTheme.screenBackground)
+            .background(EmeraldFlowBackdrop())
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Smart Add")
             .navigationBarTitleDisplayMode(.inline)

@@ -1,0 +1,65 @@
+name: Bug Report
+description: Report unexpected behavior, financial calculation discrepancies, or crashes using synthetic test data only.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy Warning:** Never upload real financial records, personal receipts, UPI/bank details, passwords, credentials, private AI conversations, or unredacted diagnostic exports. Use synthetic test amounts cleanly.
+  - type: input
+    id: app_version
+    attributes:
+      label: Application Version & Build
+      placeholder: "e.g., 3.0 (Build 3)"
+    validations:
+      required: true
+  - type: input
+    id: device_model
+    attributes:
+      label: Device Model or Simulator
+      placeholder: "e.g., iPhone 15 Plus / iPhone 17 Simulator"
+    validations:
+      required: true
+  - type: input
+    id: ios_version
+    attributes:
+      label: iOS Version
+      placeholder: "e.g., iOS 27.2"
+    validations:
+      required: true
+  - type: input
+    id: xcode_version
+    attributes:
+      label: Xcode Version
+      placeholder: "e.g., Xcode 27.2"
+    validations:
+      required: false
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy Confirmation
+      options:
+        - label: I confirm this report contains NO real financial data, receipts, personal conversations, credentials, or sensitive logs.
+          required: true
