@@ -1,5 +1,4 @@
-# PocketTrack
-### Private finances. On-device intelligence.
+![PocketTrack 3.0 — Private finances. On-device intelligence.](docs/PocketTrack-banner.png)
 
 PocketTrack is a native, offline-first iOS personal finance application combining intelligent expense tracking, interactive financial analytics and on-device large language models.
 
@@ -12,13 +11,28 @@ PocketTrack is a native, offline-first iOS personal finance application combinin
 
 ---
 
+## Inside PocketTrack
+
+These screens use sample data. December spending totals ₹14,950 across 50 expenses. Explore the breakdown by category, then see how spending varies by day.
+
+| Home | December reports | Spending rhythm |
+| :---: | :---: | :---: |
+| [![Home](docs/screenshots/home.webp)](docs/screenshots/home.webp) | [![December reports](docs/screenshots/december-reports.webp)](docs/screenshots/december-reports.webp) | [![Spending rhythm](docs/screenshots/spending-rhythm.webp)](docs/screenshots/spending-rhythm.webp) |
+
+| Quick actions | Transactions | Friends |
+| :---: | :---: | :---: |
+| [![Quick actions](docs/screenshots/quick-actions.webp)](docs/screenshots/quick-actions.webp) | [![Transactions](docs/screenshots/transactions.webp)](docs/screenshots/transactions.webp) | [![Friends](docs/screenshots/friends.webp)](docs/screenshots/friends.webp) |
+
+| Light mode | Cashflow | Spending behaviour |
+| :---: | :---: | :---: |
+| [![Light mode](docs/screenshots/light-mode.webp)](docs/screenshots/light-mode.webp) | [![Cashflow](docs/screenshots/cashflow.webp)](docs/screenshots/cashflow.webp) | [![Spending behaviour](docs/screenshots/spending-behaviour.webp)](docs/screenshots/spending-behaviour.webp) |
+
 ## 1. Overview
 
 PocketTrack is built from the ground up for people who want deep visibility into their personal finances without sending bank amounts, receipts, friend balances, or financial questions to external servers.
 
 Every ledger entry, receipt scan, multilingual voice capture, chart aggregation, password-encrypted backup, and LLM reasoning pass executes locally inside the app sandbox using `Decimal` financial arithmetic and isolated personal-vs-friend accounting.
 
-> **Screenshots:** V3 screenshots will be supplied manually separately. Legacy V2 screenshots have been removed so the repository reflects the current Emerald Intelligence interface accurately.
 
 ---
 
