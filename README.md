@@ -11,8 +11,6 @@ PocketTrack is a native, offline-first iOS personal finance application combinin
 
 ---
 
-**Open-source Swift package** · [SpokenINR](Packages/SpokenINR) extracts rupee amounts from English, Hindi and Marathi text. The [MIT license](Packages/SpokenINR/LICENSE) applies only to that standalone package. [PocketTrack 3.0 release](https://github.com/P9049371134/PocketTrack/releases/tag/v3.0.0)
-
 ## Inside PocketTrack
 
 These screens use sample data. December spending totals ₹14,950 across 50 expenses. Explore the breakdown by category, then see how spending varies by day.
@@ -252,6 +250,4 @@ If you find a bug or have a feature suggestion, please open a GitHub issue.
 
 ## 21. Application Copyright
 
-The standalone [SpokenINR package](Packages/SpokenINR) has its own [MIT license](Packages/SpokenINR/LICENSE). Its license covers only the files under `Packages/SpokenINR/`.
-
-All PocketTrack application source code, UI designs, custom shaders, and branding assets outside that package and third-party dependencies remain **Copyright © 2026 PocketTrack Author. All Rights Reserved.** No general open-source license grant or commercial redistribution right is conveyed by this public developer release unless explicitly granted in writing.
+All PocketTrack application source code, UI designs, custom shaders, and branding assets outside third-party dependencies remain **Copyright © 2026 PocketTrack Author. All Rights Reserved.** No general open-source license grant or commercial redistribution right is conveyed by this public developer release unless explicitly granted in writing.
