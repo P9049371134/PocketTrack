@@ -31,6 +31,18 @@ final class SpokenINRTests: XCTestCase {
         XCTAssertEqual(readings("ten rupees and five paise"), [.amount(Decimal(1005) / 100)])
     }
 
+    func testPaiseOverOneRupeeAndMixedLanguageConjunctions() {
+        XCTAssertEqual(readings("150 paise"), [.amount(Decimal(150) / 100)])
+        XCTAssertEqual(readings("दोन रुपये आणि पन्नास पैसे"), [.amount(Decimal(250) / 100)])
+        XCTAssertEqual(readings("दो रुपये और पचास पैसे"), [.amount(Decimal(250) / 100)])
+    }
+
+    func testSpokenAndUnicodeMinusBeforeCurrency() {
+        for text in ["minus ₹20", "negative INR 100", "−₹50"] {
+            XCTAssertEqual(readings(text), [.invalidAmount], text)
+        }
+    }
+
     func testAmbiguityIsExplicit() {
         XCTAssertEqual(readings("two fifty"), [.ambiguous([250, Decimal(250) / 100])])
     }

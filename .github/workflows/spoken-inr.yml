@@ -5,7 +5,7 @@ on:
       - 'Packages/SpokenINR/**'
       - '.github/workflows/spoken-inr.yml'
   push:
-    branches: [main, 'feature/spoken-inr-package']
+    branches: [main]
     paths:
       - 'Packages/SpokenINR/**'
       - '.github/workflows/spoken-inr.yml'

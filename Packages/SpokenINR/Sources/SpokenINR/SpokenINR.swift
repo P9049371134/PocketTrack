@@ -265,6 +265,11 @@ public enum SpokenINR {
 
         // Skip currency prefix symbol if attached before expression (e.g., "₹" or "Rs" / "Rs." / "INR")
         var cursor = startIndex
+        let negativeWords = ["minus", "negative"]
+        let negativePrefix = negativeWords.contains(tokens[startIndex].semanticLower)
+            && startIndex + 1 < count && isCurrencyWord(tokens[startIndex + 1])
+            && !hasClauseBreakBetween(tokens[startIndex], tokens[startIndex + 1])
+        if negativePrefix { cursor += 1 }
         var hasLeadingCurrency = false
         if isCurrencyWord(tokens[cursor]) {
             // Only consume leading currency symbol when followed by number expression
@@ -278,11 +283,11 @@ public enum SpokenINR {
 
         // A sign can precede the currency symbol or sit between it and the digits.
         let signSeparators = [tokens[startIndex].separatorSincePrev, tokens[cursor].separatorSincePrev]
-        var isNegative = signSeparators.contains { gap in
+        var isNegative = negativePrefix || signSeparators.contains { gap in
             let trimmed = gap.trimmingCharacters(in: .whitespaces)
             return trimmed.hasSuffix("-") || trimmed.hasSuffix("−")
         }
-        if ["minus", "negative"].contains(tokens[cursor].semanticLower),
+        if negativeWords.contains(tokens[cursor].semanticLower),
            cursor + 1 < count, canStartNumberCore(tokens: tokens, index: cursor + 1) {
             isNegative = true
             cursor += 1
@@ -316,11 +321,11 @@ public enum SpokenINR {
         if endIndex < count && !hasClauseBreakBetween(tokens[endIndex - 1], tokens[endIndex]) {
             var paiseStart = endIndex
             var sawAnd = false
-            if tokens[paiseStart].semanticLower == "and" {
+            if ["and", "aur", "ani"].contains(tokens[paiseStart].semanticLower) {
                 sawAnd = true
                 paiseStart += 1
             }
-            if paiseStart < count,
+            if paiseStart < count, !hasClauseBreakBetween(tokens[paiseStart - 1], tokens[paiseStart]),
                let paiseCore = parseNumberCore(
                    tokens: tokens,
                    startIndex: paiseStart,
@@ -343,9 +348,11 @@ public enum SpokenINR {
         }
 
         // Special standalone paise: e.g. "fifty paise" -> 0.50
-        if !hasCurrencyMarker && endIndex < count && !hasClauseBreakBetween(tokens[endIndex - 1], tokens[endIndex]),
-           paiseTokens.contains(tokens[endIndex].semanticLower),
-           totalValue >= 0 && totalValue < 100 {
+        var invalidPaise = false
+        if endIndex < count && !hasClauseBreakBetween(tokens[endIndex - 1], tokens[endIndex]),
+           paiseTokens.contains(tokens[endIndex].semanticLower) {
+            // Never treat a paise value as whole rupees, even above 99 paise.
+            invalidPaise = hasCurrencyMarker || isAmbiguous
             totalValue = totalValue / hundred
             rawDecimalString = nil
             hasCurrencyMarker = true
@@ -356,10 +363,10 @@ public enum SpokenINR {
         let firstRange = tokens[startIndex].range
         let lastRange = tokens[endIndex - 1].range
         var combinedRange = NSRange(location: firstRange.location, length: (lastRange.location + lastRange.length) - firstRange.location)
-        if isNegative && !hasLeadingCurrency && tokens[startIndex].separatorSincePrev.trimmingCharacters(in: .whitespaces) == "-" {
+        if isNegative {
             // Expand 1 character left if '-' immediately preceded token
             let ns = originalText as NSString
-            if firstRange.location > 0, ns.substring(with: NSRange(location: firstRange.location - 1, length: 1)) == "-" {
+            if firstRange.location > 0, ["-", "−"].contains(ns.substring(with: NSRange(location: firstRange.location - 1, length: 1))) {
                 combinedRange = NSRange(location: firstRange.location - 1, length: combinedRange.length + 1)
             }
         }
@@ -393,7 +400,7 @@ public enum SpokenINR {
             return nil
         }
 
-        guard !isNegative else { return match(.invalidAmount) }
+        guard !isNegative, !invalidPaise else { return match(.invalidAmount) }
         let canonicalString = rawDecimalString ?? DecimalAmountParser.editableString(from: totalValue)
         switch DecimalAmountParser.parse(canonicalString) {
         case .success(let amount):

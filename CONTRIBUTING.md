@@ -30,7 +30,15 @@ If you believe you found a security vulnerability or data leak risk, **do not op
 
 ---
 
-## Development Workflow
+## Working on SpokenINR
+
+[SpokenINR](Packages/SpokenINR) is a standalone Swift package. Changes under `Packages/SpokenINR/` are contributed under its [MIT license](Packages/SpokenINR/LICENSE). Keep parser changes independent of app code, private data and branding.
+
+1. Use a topic branch from `main`. For a parsing bug, include one synthetic phrase and a regression test.
+2. Run `swift test --package-path Packages/SpokenINR` from the repository root. Package-only changes need no iOS simulator.
+3. Include your Swift version, test output and any changes to supported phrases in the pull request. Use the [parser issue form](https://github.com/P9049371134/PocketTrack/issues/new?template=spoken_inr.yml) to report problems.
+
+## PocketTrack app development workflow
 
 1. Fork this repository and create a topic branch from `main`.
 2. Configure local Simulator testing or your own reverse-DNS bundle identifiers / signing team as outlined in [`README.md`](./README.md) (**never** commit your personal `DEVELOPMENT_TEAM` or signing artifacts).
@@ -53,4 +61,4 @@ If you believe you found a security vulnerability or data leak risk, **do not op
 
 ## Licensing Notice
 
-Contributions submitted for upstream PocketTrack should be original work. Third-party runtime code in `Packages/LlamaRuntime` remains governed by its upstream MIT license ([`Packages/LlamaRuntime/LICENSE`](Packages/LlamaRuntime/LICENSE)). PocketTrack application source code remains **All Rights Reserved**.
+Contributions submitted for upstream PocketTrack should be original work. Third-party runtime code in `Packages/LlamaRuntime` remains governed by its upstream MIT license ([`Packages/LlamaRuntime/LICENSE`](Packages/LlamaRuntime/LICENSE)). Only the standalone parser in `Packages/SpokenINR/` is released by the project under MIT. PocketTrack application source code and branding remain **All Rights Reserved**.
