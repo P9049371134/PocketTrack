@@ -1,0 +1,25 @@
+name: SpokenINR tests
+on:
+  pull_request:
+    paths:
+      - 'Packages/SpokenINR/**'
+      - '.github/workflows/spoken-inr.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'Packages/SpokenINR/**'
+      - '.github/workflows/spoken-inr.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  swift-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - run: swift test --package-path Packages/SpokenINR

@@ -1,0 +1,31 @@
+name: SpokenINR parsing problem
+description: Report a misread rupee amount using a made-up phrase.
+title: "[SpokenINR] "
+body:
+  - type: markdown
+    attributes:
+      value: Use fictional text only. Omit real names, payment details, screenshots and audio.
+  - type: textarea
+    id: example
+    attributes:
+      label: Synthetic input
+      placeholder: "दोन रुपये आणि पन्नास पैसे"
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: Expected reading
+      placeholder: "₹2.50"
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Actual reading or error
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Swift version, operating system and package commit
